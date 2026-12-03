@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Express Starter</title>
+  </head>
+  <body>
+    <h1>Express Starter</h1>
+    <p id="message" role="status">Loading message…</p>
+    <script>
+      const message = document.getElementById('message');
+
+      async function loadMessage() {
+        try {
+          const response = await fetch('/api/hello');
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          const data = await response.json();
+          message.textContent = data.message;
+        } catch {
+          message.textContent = 'Could not load the server message.';
+        }
+      }
+
+      loadMessage();
+    </script>
+  </body>
+</html>
