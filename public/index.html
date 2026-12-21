@@ -3,28 +3,917 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Express Starter</title>
-  </head>
-  <body>
-    <h1>RPS: Boulder's Tower</h1>
-    <p id="message" role="status">Loading message…</p>
-    <script>
-      const message = document.getElementById('message');
+    <title>RPS: Boulder's Tower</title>
+    <style>
+      body {
+        --floor-height: 24%;
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(ellipse at 50% 55%, #303d4e, #151b24 75%);
+        color: #f5f1e8;
+        font-family: system-ui, sans-serif;
+      }
 
-      async function loadMessage() {
-        try {
-          const response = await fetch('/api/hello');
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-          }
-          const data = await response.json();
-          message.textContent = data.message;
-        } catch {
-          message.textContent = 'Could not load the server message.';
+      .tower-view {
+        --viewport-height: 100vh;
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+        transform-origin: 50% 90%;
+      }
+
+      @supports (height: 100dvh) {
+        .tower-view {
+          --viewport-height: 100dvh;
         }
       }
 
-      loadMessage();
+      .tower-shadow {
+        position: relative;
+        box-sizing: border-box;
+        width: min(50vw, 19rem);
+        margin-inline: auto;
+        padding-top: calc(var(--viewport-height) * 0.26);
+      }
+
+      .tower-shadow::before {
+        content: "";
+        position: absolute;
+        inset: calc(var(--viewport-height) * -0.06) 0 auto;
+        height: calc(var(--viewport-height) * 0.34);
+        background: linear-gradient(90deg, #0d131d, #070b12 70%);
+        clip-path: polygon(50% 0, 100% 91%, 83% 97%, 50% 100%, 17% 97%, 0 91%);
+        z-index: 1;
+      }
+
+      .tower-wall {
+        margin-inline: 14%;
+        background: linear-gradient(90deg, #080d15, #121b28 28%, #090e17 85%);
+      }
+
+      .tower-floor {
+        box-sizing: border-box;
+        display: grid;
+        place-items: center;
+        height: calc(var(--viewport-height) * 0.74 / 3);
+        border-bottom: 1px solid #253140;
+      }
+
+      .tower-floor:last-child {
+        border-bottom: 0;
+      }
+
+      .tower-window {
+        width: clamp(1rem, 6vw, 2.5rem);
+        height: 65%;
+        border-radius: 50% 50% 0 0 / 35% 35% 0 0;
+        background:
+          linear-gradient(90deg,
+            transparent 21%, #111923 21% 29%,
+            transparent 29% 46%, #111923 46% 54%,
+            transparent 54% 71%, #111923 71% 79%, transparent 79%),
+          linear-gradient(#39485a, #263342);
+      }
+
+      .tower-doorway {
+        align-self: end;
+        position: relative;
+        box-sizing: border-box;
+        width: 42%;
+        height: 88%;
+        border: 0.25rem solid #394553;
+        border-bottom: 0;
+        border-radius: 50% 50% 0 0 / 30% 30% 0 0;
+        background: #05070a;
+        perspective: 20rem;
+      }
+
+      .tower-door {
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        background:
+          repeating-linear-gradient(90deg, transparent 0 22%, #201a19 23% 25%),
+          linear-gradient(#534039, #352b29);
+        transform-origin: left center;
+      }
+
+      .tower-door::after {
+        content: "";
+        position: absolute;
+        top: 58%;
+        right: 12%;
+        width: 28%;
+        height: clamp(0.2rem, 0.7vh, 0.4rem);
+        border-radius: 2px;
+        background: #bf9863;
+        box-shadow: 0 2px #231b17;
+      }
+
+      .castle-interior {
+        --torch-glow: #b17c4238;
+        --torch-flame: #d6a15e;
+        --torch-halo: #c58b4c;
+        position: fixed;
+        inset: 0;
+        z-index: 2;
+        background:
+          radial-gradient(ellipse at 22% 42%, var(--torch-glow), transparent 24%),
+          radial-gradient(ellipse at 78% 42%, var(--torch-glow), transparent 24%),
+          repeating-linear-gradient(0deg, transparent 0 3.5rem, #151b24 3.5rem 3.625rem) top / 100% 76% no-repeat,
+          linear-gradient(#283343 0 76%, #151b24 76%);
+      }
+
+      .castle-interior.boss-room {
+        --torch-glow: #398cff4d;
+        --torch-flame: #85caff;
+        --torch-halo: #4796ff;
+      }
+
+      .boss-room .castle-arch {
+        display: none;
+      }
+
+      .castle-arch {
+        position: absolute;
+        inset: auto 0 var(--floor-height);
+        width: min(36vw, 17rem);
+        height: 52%;
+        margin-inline: auto;
+        box-sizing: border-box;
+        border: clamp(0.375rem, 1.2vw, 0.875rem) solid #394553;
+        border-bottom: 0;
+        border-radius: 50% 50% 0 0 / 34% 34% 0 0;
+        background: linear-gradient(#080d15, #151b24);
+        overflow: hidden;
+      }
+
+      .castle-stairs {
+        position: absolute;
+        inset: 15% -22% 0 5%;
+        background:
+          repeating-linear-gradient(0deg, #202b38 0 50%, #3c4c5e 50% 76%, #526073 76% 100%)
+          0 0 / 100% 14.2857%;
+        clip-path: polygon(0 100%, 0 86%, 14% 86%, 14% 72%, 28% 72%, 28% 57%,
+          42% 57%, 42% 43%, 56% 43%, 56% 29%, 70% 29%, 70% 14%, 84% 14%,
+          84% 0, 100% 0, 100% 73%, 43% 100%);
+      }
+
+      .castle-interior::before,
+      .castle-interior::after {
+        content: "";
+        position: absolute;
+        top: 42%;
+        width: 0.55rem;
+        height: 1.1rem;
+        border-radius: 55% 45% 50% 50% / 75% 75% 25% 25%;
+        background: var(--torch-flame);
+        box-shadow: 0 0 1.25rem var(--torch-halo), 0 0.8rem 0 -0.125rem #151b24;
+        transform: translate(-50%, -50%);
+      }
+
+      .castle-interior::before {
+        left: 22%;
+      }
+
+      .castle-interior::after {
+        left: 78%;
+      }
+
+      .blackout {
+        position: fixed;
+        inset: 0;
+        z-index: 3;
+        background: #000;
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .combat {
+        position: fixed;
+        inset: 0;
+        z-index: 2;
+        text-align: center;
+      }
+
+      .battlefield {
+        position: absolute;
+        inset: auto 0 var(--floor-height);
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: end;
+        max-width: 64rem;
+        margin-inline: auto;
+      }
+
+      .fighter {
+        display: grid;
+        justify-items: center;
+        justify-self: center;
+        gap: 0.55rem;
+      }
+
+      .fighter-model {
+        width: clamp(3rem, 10vw, 7rem);
+        aspect-ratio: 1;
+        background: var(--fighter-color);
+      }
+
+      .fighter-player {
+        --fighter-color: #58ad72;
+        justify-self: start;
+        margin-left: clamp(2.25rem, 4vw, 4rem);
+      }
+
+      .enemy-line {
+        display: flex;
+        align-items: end;
+        gap: clamp(1.3rem, 5vw, 5rem);
+        justify-self: end;
+        margin-right: clamp(2.2rem, 4vw, 4rem);
+      }
+
+      .battlefield:has(.enemy-line:not([data-count="1"])) {
+        grid-template-columns: 1fr 2fr;
+      }
+
+      .enemy-line[data-count="3"] {
+        gap: clamp(0.9rem, 3vw, 3.25rem);
+      }
+
+      .battlefield:has([data-kind="boss"]) {
+        grid-template-columns: minmax(5.5rem, 1fr) minmax(0, 4fr);
+      }
+
+      .enemy-line:has([data-kind="boss"]) {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        justify-self: stretch;
+        gap: clamp(0.7rem, 3vw, 3.25rem);
+        margin-right: clamp(1.8rem, 3vw, 3rem);
+      }
+
+      .enemy-line [data-kind="boss"] {
+        grid-area: 1 / 2;
+        gap: clamp(1.6rem, 4vw, 3.1rem);
+      }
+
+      .enemy-line [data-side="left"] {
+        grid-area: 1 / 1;
+      }
+
+      .enemy-line [data-side="right"] {
+        grid-area: 1 / 3;
+      }
+
+      .fighter-enemy {
+        --fighter-color: #d95b57;
+      }
+
+      .fighter-enemy .fighter-model {
+        position: relative;
+        width: clamp(2.25rem, 7.5vw, 5.25rem);
+        background: var(--fighter-color);
+        min-height: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+      }
+
+      .fighter-enemy[data-kind="boss"] .fighter-model::before {
+        content: "";
+        position: absolute;
+        inset: auto 17% 100%;
+        height: 36%;
+        background: #ffe05f;
+        clip-path: polygon(0 10%, 26% 48%, 50% 0, 74% 48%, 100% 10%, 89% 100%, 11% 100%);
+      }
+
+      .fighter-enemy[data-kind="guard"] {
+        --fighter-color: #aa5458;
+      }
+
+      .fighter-enemy .fighter-model:disabled {
+        opacity: 1;
+        cursor: default;
+      }
+
+      .fighter-enemy .fighter-model:enabled {
+        outline: 3px solid #f4bd69;
+        outline-offset: 4px;
+      }
+
+      .fighter-enemy .fighter-model {
+        transition: opacity 1.2s ease-out;
+      }
+
+      .fighter-enemy.defeated .fighter-model {
+        opacity: 0;
+      }
+
+      .battlefield[hidden],
+      .hand[hidden] {
+        display: none;
+      }
+
+      .fighter-player .fighter-model {
+        border-radius: 50%;
+      }
+
+      .fighter-hud {
+        position: relative;
+      }
+
+      .enemy-intent {
+        position: absolute;
+        inset: 50% calc(100% + 0.5rem) auto auto;
+        width: 2.65rem;
+        height: 2.65rem;
+        transform: translateY(-50%);
+        color: #f4bd69;
+        line-height: 1;
+      }
+
+      .intent-icon {
+        display: grid;
+        place-items: center;
+        width: 100%;
+        height: 100%;
+        font-size: 2rem;
+      }
+
+      .enemy-intent[data-action="discard"] .intent-icon {
+        box-sizing: border-box;
+        width: 75%;
+        margin-inline: auto;
+        border: 1px solid currentColor;
+        border-radius: 0.3rem;
+        background: #263342;
+      }
+
+      .intent-value,
+      .intent-countdown {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 0.12rem 0.18rem;
+        border-radius: 0.2rem;
+        background: #151b24eb;
+        color: #fff;
+        font-size: 0.875rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .intent-value {
+        bottom: calc(100% + 0.15rem);
+      }
+
+      .intent-countdown {
+        top: calc(100% + 0.15rem);
+        color: #f4bd69;
+      }
+
+      .enemy-intent[data-action="guardBoss"] .intent-icon::after {
+        content: "⤴";
+        position: absolute;
+        top: 16%;
+        color: #f4bd69;
+        font-size: 1.65rem;
+        font-weight: 700;
+        text-shadow: 0 1px 3px #080d15;
+      }
+
+      [data-side="left"] .enemy-intent[data-action="guardBoss"] .intent-icon::after {
+        right: -0.35rem;
+      }
+
+      [data-side="right"] .enemy-intent[data-action="guardBoss"] .intent-icon::after {
+        left: -0.35rem;
+        transform: scaleX(-1);
+      }
+
+      .enemy-intent[data-action="guardCooldown"] .intent-icon {
+        position: absolute;
+        inset: 15%;
+        box-sizing: border-box;
+        width: 70%;
+        height: 70%;
+        border: 3px solid #ee6a67;
+        border-radius: 50%;
+      }
+
+      .enemy-intent[data-action="guardCooldown"] .intent-icon::after {
+        content: "";
+        width: 100%;
+        height: 3px;
+        background: #ee6a67;
+        transform: rotate(-45deg);
+      }
+
+      .enemy-intent[data-action="guardCooldown"] .intent-value {
+        font-size: 0.72rem;
+      }
+
+      .health-bar {
+        position: relative;
+        display: flex;
+        width: clamp(4rem, 18vw, 10rem);
+        height: 1.15rem;
+        overflow: hidden;
+        border: 1px solid #a1adba;
+        border-radius: 0.25rem;
+        background: #080d15;
+      }
+
+      .health-fill {
+        flex: 0 0 auto;
+        width: 0;
+        background: var(--fighter-color);
+      }
+
+      .health-value {
+        position: absolute;
+        inset: 0 0.25rem;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        color: #fff;
+        font-size: 0.75rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        text-shadow: 0 1px 2px #080d15, 0 0 3px #080d15;
+      }
+
+      .fighter-enemy .health-value {
+        justify-content: flex-end;
+      }
+
+      .shield-badge {
+        position: absolute;
+        inset: 50% auto auto calc(100% + 0.35rem);
+        display: grid;
+        place-items: center;
+        width: 1.75rem;
+        height: 2rem;
+        padding-bottom: 0.15rem;
+        box-sizing: border-box;
+        transform: translateY(-50%);
+        clip-path: polygon(50% 0, 100% 15%, 92% 65%, 75% 84%, 50% 100%, 25% 84%, 8% 65%, 0 15%);
+        background: #b8c9dc;
+        color: #151b24;
+        font-size: 0.75rem;
+        font-weight: 700;
+      }
+
+      .fighter-player .shield-badge {
+        right: calc(100% + 0.35rem);
+        left: auto;
+      }
+
+      .combat-controls {
+        position: absolute;
+        top: 1rem;
+        right: 1rem;
+        display: grid;
+        justify-items: end;
+        gap: 0.4rem;
+      }
+
+      #end-turn {
+        background: #f4bd69;
+        color: #21180e;
+      }
+
+      .gold-total {
+        position: absolute;
+        inset: 1rem auto auto 1rem;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        color: #f4bd69;
+        font-weight: 700;
+      }
+
+      .gold-bag {
+        display: grid;
+        place-items: center;
+        width: 1.75rem;
+        height: 1.9rem;
+        clip-path: polygon(24% 0, 76% 0, 64% 26%, 93% 48%, 100% 73%, 86% 96%, 14% 96%, 0 73%, 7% 48%, 36% 26%);
+        background: #f4bd69;
+        color: #21180e;
+        padding-top: 0.3rem;
+      }
+
+      #floor-number {
+        position: absolute;
+        inset: 3.65rem auto auto 1rem;
+        margin: 0;
+        font-weight: 700;
+      }
+
+      #next-floor {
+        position: absolute;
+        inset: 50% auto auto 50%;
+        z-index: 1;
+        transform: translate(-50%, -50%);
+        border-color: #f4bd69;
+        background: #f4bd69;
+        color: #21180e;
+      }
+
+      .combat:has(.shop:not([hidden])) #next-floor {
+        inset: auto auto 1rem 50%;
+        transform: translateX(-50%);
+      }
+
+      .deck-preview {
+        margin-block: 0.75rem;
+      }
+
+      .deck-preview[hidden] {
+        display: none;
+      }
+
+      .enemy-line:not([data-count="1"]) .fighter-hud:not([hidden]) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0.15rem;
+        width: clamp(3.9rem, 15vw, 11rem);
+      }
+
+      .enemy-line:not([data-count="1"]) .health-bar {
+        width: auto;
+      }
+
+      .enemy-line:not([data-count="1"]) .shield-badge {
+        position: static;
+        width: 1.25rem;
+        height: 1.45rem;
+        transform: none;
+      }
+
+      .enemy-line:not([data-count="1"]) .enemy-intent {
+        inset: auto auto calc(100% + 1.45rem) 50%;
+        transform: translateX(-50%);
+      }
+
+      @media (max-width: 44rem) {
+        .enemy-line:not([data-count="1"]) .health-value {
+          inset-inline: 0.1rem;
+          font-size: 0.625rem;
+        }
+      }
+
+      .shop {
+        position: absolute;
+        inset: 6rem 0 5rem;
+        box-sizing: border-box;
+        width: min(calc(100% - 2rem), 44rem);
+        margin-inline: auto;
+        padding: 1rem;
+        overflow: auto;
+        border: 1px solid #596677;
+        border-radius: 0.75rem;
+        background: #151b24f2;
+      }
+
+      .shop h2 {
+        margin-top: 0;
+      }
+
+      .shop-items {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+        gap: 0.5rem;
+      }
+
+      .shop-items button {
+        display: grid;
+        gap: 0.3rem;
+      }
+
+      .shop-items button span {
+        font-size: 0.875rem;
+        font-weight: 400;
+      }
+
+      .inventory {
+        position: absolute;
+        inset: 5.5rem auto auto 1rem;
+        max-width: calc(100% - 2rem);
+      }
+
+      .inventory button {
+        margin: 0 0.25rem 0.25rem 0;
+        min-height: 2.25rem;
+        padding: 0.35rem 0.55rem;
+        font-size: 0.875rem;
+      }
+
+      .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+
+      .hand {
+        --card-height: min(12rem, 40dvh);
+        position: fixed;
+        inset: auto 0 0;
+        z-index: 3;
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+        gap: clamp(0.2rem, 1vw, 0.75rem);
+        width: min(calc(100% - 1rem), 42rem);
+        margin-inline: auto;
+        pointer-events: none;
+      }
+
+      .hand-slot {
+        position: relative;
+        height: calc(var(--card-height) / 3);
+        pointer-events: auto;
+      }
+
+      .hand-card {
+        box-sizing: border-box;
+        position: absolute;
+        inset: 0 0 auto;
+        display: grid;
+        grid-template-rows: 1fr 2fr;
+        align-items: center;
+        height: var(--card-height);
+        padding: 0 0.15rem;
+        border-color: #8a785e;
+        pointer-events: auto;
+        transition: transform 180ms ease-out;
+      }
+
+      .hand-card strong {
+        color: #f4bd69;
+        font-size: clamp(0.75rem, 2.6vw, 1rem);
+      }
+
+      .hand-card span {
+        opacity: 0;
+        font-size: 0.875rem;
+        font-weight: 400;
+      }
+
+      .hand-slot:hover .hand-card,
+      .hand-card:focus-visible,
+      .hand-card[data-preview] {
+        transform: translateY(-66.667%);
+      }
+
+      .hand-slot:hover .hand-card span,
+      .hand-card:focus-visible span,
+      .hand-card[data-preview] span {
+        opacity: 1;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .hand-card,
+        .fighter-enemy .fighter-model {
+          transition: none;
+        }
+      }
+
+      .combat button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+
+      main {
+        position: relative;
+        z-index: 2;
+        padding: clamp(3rem, 16vh, 10rem) 1rem 3rem;
+        text-align: center;
+      }
+
+      h1 {
+        margin: 0;
+        font-family: Georgia, serif;
+        font-size: clamp(2.25rem, 7vw, 5rem);
+        line-height: 1.1;
+      }
+
+      .menu {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) min(42vw, 17rem) minmax(0, 1fr);
+        align-items: center;
+        width: min(100%, 41rem);
+        margin: 2.5rem auto 0;
+      }
+
+      .menu button:last-child {
+        grid-column: 3;
+      }
+
+      button {
+        min-height: 3rem;
+        padding: 0.625rem 1rem;
+        border: 1px solid #9ca8b8;
+        border-radius: 0.5rem;
+        background: #283343;
+        color: inherit;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      button:hover {
+        background: #38465b;
+      }
+
+      button.start {
+        border-color: #f4bd69;
+        background: #f4bd69;
+        color: #21180e;
+      }
+
+      button.start:hover {
+        background: #ffd28b;
+      }
+
+      button:active {
+        transform: translateY(1px);
+      }
+
+      button:focus-visible {
+        outline: 3px solid #f5f1e8;
+        outline-offset: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="tower-view" role="region" aria-label="Tower" tabindex="-1">
+      <div class="tower-shadow" aria-hidden="true">
+        <div class="tower-wall">
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor">
+            <div class="tower-doorway"><div class="tower-door"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <main>
+      <h1>RPS: Boulder's Tower</h1>
+      <div class="menu">
+        <button class="start" type="button">Start</button>
+        <button type="button">How to Play</button>
+      </div>
+    </main>
+    <div class="castle-interior" role="img" aria-label="A dim stone castle corridor lit by torches" hidden>
+      <div class="castle-arch">
+        <div class="castle-stairs"></div>
+      </div>
+    </div>
+    <section class="combat" aria-label="First encounter" tabindex="-1" hidden>
+      <p id="combat-status" class="visually-hidden" role="status"></p>
+      <div class="gold-total" role="status">
+        <span class="gold-bag" aria-hidden="true">$</span>
+        <span class="visually-hidden">Gold</span>
+        <span id="gold-amount">0</span>
+      </div>
+      <p id="floor-number">Floor 1</p>
+      <div class="combat-controls">
+        <button type="button" id="reset-combat">Reset Encounter</button>
+        <button type="button" id="end-turn" hidden>End Turn</button>
+      </div>
+      <button type="button" id="next-floor" hidden>Next Floor</button>
+      <div class="inventory" role="group" aria-label="Consumable items" hidden></div>
+      <section class="shop" aria-labelledby="shop-heading" hidden>
+        <h2 id="shop-heading">Floor 3 Shop</h2>
+        <div class="shop-items"></div>
+        <p id="shop-status" role="status"></p>
+        <div id="upgrade-picker" hidden>
+          <label for="upgrade-card">Card to upgrade</label>
+          <select id="upgrade-card"></select>
+          <button type="button" id="confirm-upgrade">Upgrade Card</button>
+        </div>
+      </section>
+      <section class="shop" id="rest-area" aria-labelledby="rest-heading" hidden>
+        <h2 id="rest-heading">Floor 6</h2>
+        <button type="button" id="rest">Rest</button>
+        <button type="button" id="focus">Focus</button>
+        <div class="shop-items deck-preview" id="focus-deck" role="group" aria-label="Your deck" hidden></div>
+        <p id="rest-status" role="status"></p>
+      </section>
+      <div class="battlefield">
+        <div class="fighter fighter-player">
+          <div class="fighter-hud">
+            <div id="player-hp" class="health-bar" role="meter" aria-label="Player health">
+              <span class="health-fill"></span>
+              <span class="health-value" aria-hidden="true"></span>
+            </div>
+            <span id="player-shield" class="shield-badge" role="img"></span>
+          </div>
+          <div class="fighter-model" aria-hidden="true"></div>
+        </div>
+        <div class="enemy-line"></div>
+      </div>
+      <template id="enemy-template">
+        <div class="fighter fighter-enemy">
+          <div class="fighter-hud">
+            <span class="enemy-intent" role="img">
+              <span class="intent-icon" aria-hidden="true"></span>
+              <span class="intent-value" aria-hidden="true"></span>
+              <span class="intent-countdown" aria-hidden="true"></span>
+            </span>
+            <div class="health-bar" role="meter" aria-label="Enemy health">
+              <span class="health-fill"></span>
+              <span class="health-value" aria-hidden="true"></span>
+            </div>
+            <span class="shield-badge" role="img"></span>
+          </div>
+          <button type="button" class="fighter-model" disabled></button>
+        </div>
+      </template>
+      <div class="hand" role="group" aria-label="Player hand"></div>
+    </section>
+    <div class="blackout" aria-hidden="true"></div>
+    <script src="/combat.js"></script>
+    <script>
+      const startButton = document.querySelector('.start');
+      const startScreen = document.querySelector('main');
+      const towerView = document.querySelector('.tower-view');
+      const door = document.querySelector('.tower-door');
+      const blackout = document.querySelector('.blackout');
+      const castleInterior = document.querySelector('.castle-interior');
+      const combat = document.querySelector('.combat');
+
+      function ease(progress) {
+        const fraction = Math.max(0, Math.min(1, progress));
+        return fraction * fraction * (3 - 2 * fraction);
+      }
+
+      function revealCastleAfterBlackout() {
+        setTimeout(() => {
+          towerView.hidden = true;
+          castleInterior.hidden = false;
+          startEncounter();
+          combat.hidden = false;
+          blackout.hidden = true;
+          combat.focus({ preventScroll: true });
+        }, 3000);
+      }
+
+      startButton.addEventListener('click', () => {
+        startScreen.hidden = true;
+        towerView.focus({ preventScroll: true });
+
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          towerView.scrollTop = towerView.scrollHeight;
+          blackout.style.opacity = '1';
+          revealCastleAfterBlackout();
+          return;
+        }
+
+        const scrollDuration = 1800;
+        const approachStart = 1450;
+        const doorStart = 1700;
+        const doorEnd = 2600;
+        const fadeEnd = 3200;
+        const startedAt = performance.now();
+
+        function frame(now) {
+          const elapsed = now - startedAt;
+          const scroll = ease(elapsed / scrollDuration);
+          const zoom = ease((elapsed - approachStart) / (doorEnd - approachStart));
+          const opening = ease((elapsed - doorStart) / (doorEnd - doorStart));
+          const fade = ease((elapsed - doorEnd) / (fadeEnd - doorEnd));
+
+          towerView.scrollTop = scroll * (towerView.scrollHeight - towerView.clientHeight);
+          towerView.style.transform = `translateY(${-40 * zoom}%) scale(${1 + 4 * zoom})`;
+          door.style.transform = `rotateY(${105 * opening}deg)`;
+          blackout.style.opacity = fade;
+
+          if (elapsed < fadeEnd) {
+            requestAnimationFrame(frame);
+          } else {
+            revealCastleAfterBlackout();
+          }
+        }
+
+        requestAnimationFrame(frame);
+      });
     </script>
   </body>
 </html>
