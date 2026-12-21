@@ -1072,6 +1072,24 @@
           top: 5.4rem;
         }
 
+        #pause-game {
+          position: fixed;
+          top: 1rem;
+          right: 1rem;
+        }
+
+        .resource-items {
+          max-width: calc(100vw - 7rem);
+        }
+
+        .resource-items .inventory {
+          flex-wrap: wrap;
+        }
+
+        .resource-items .inventory button {
+          width: 1.8rem;
+        }
+
         #floor-number {
           top: 3.85rem;
         }
@@ -1221,9 +1239,43 @@
         grid-column: 3;
       }
 
-      .skip-to-boss,
-      .test-shops {
+      .resume-game {
         margin-top: 1rem;
+      }
+
+      #pause-menu {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        max-height: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: #fff;
+        text-align: center;
+      }
+
+      #pause-menu::backdrop {
+        background: #000b;
+      }
+
+      #pause-heading {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        margin: 0;
+        transform: translate(-50%, -50%);
+        color: #fff;
+        font-size: clamp(1.75rem, 6vw, 3rem);
+        white-space: nowrap;
+      }
+
+      .pause-actions {
+        position: absolute;
+        inset: calc(50% + 2.5rem) 1rem auto;
       }
 
       button {
@@ -1308,8 +1360,7 @@
         <button class="start" type="button">Start</button>
         <button type="button">How to Play</button>
       </div>
-      <button class="skip-to-boss" type="button">Skip to Boss</button>
-      <button class="test-shops" type="button">Test Shops</button>
+      <button class="resume-game" type="button" hidden>Resume</button>
     </main>
     <div class="castle-interior" role="img" aria-label="A dim stone castle corridor lit by torches" hidden>
       <div class="castle-arch">
@@ -1331,9 +1382,9 @@
       </div>
       <p id="floor-number">Floor 1</p>
       <div class="combat-controls">
+        <button type="button" id="pause-game">Pause</button>
         <button type="button" id="open-tower-map">Tower Map</button>
         <button type="button" id="skip-floor">Skip Floor</button>
-        <button type="button" id="exit-shop-test" hidden>Return To Title</button>
         <button type="button" id="end-turn" hidden>End Turn</button>
         <button type="button" id="cancel-targeting" hidden>Cancel Targeting</button>
       </div>
@@ -1342,13 +1393,20 @@
         <ol id="tower-map-floors" class="map-floors" aria-label="Floors from top to bottom" reversed start="30" tabindex="0"></ol>
         <form method="dialog"><button type="submit">Close Map</button></form>
       </dialog>
+      <dialog id="pause-menu" aria-labelledby="pause-heading">
+        <h2 id="pause-heading">Game Pasued</h2>
+        <form class="pause-actions" method="dialog">
+          <button type="submit">Unpause</button>
+          <button id="save-and-leave" type="button">Save and Leave</button>
+          <p id="save-status" role="status"></p>
+        </form>
+      </dialog>
       <button type="button" id="next-floor" hidden>Next Floor</button>
       <section class="shop" aria-labelledby="shop-heading" hidden>
         <h2 id="shop-heading">Floor 3 Shop</h2>
         <div class="shop-items"></div>
         <div class="shop-items shop-service" id="quill-service" hidden></div>
         <p id="shop-status" role="status"></p>
-        <button id="reroll-shops" type="button" hidden>Reroll Shops</button>
         <button id="close-shop" type="button">Close Shop</button>
       </section>
       <dialog id="upgrade-picker" aria-labelledby="deck-picker-heading">
@@ -1429,40 +1487,34 @@
     <script src="/combat.js"></script>
     <script>
       const startButton = document.querySelector('.start');
-      const skipToBossButton = document.querySelector('.skip-to-boss');
-      const testShopsButton = document.querySelector('.test-shops');
+      const resumeButton = document.querySelector('.resume-game');
       const startScreen = document.querySelector('main');
       const towerView = document.querySelector('.tower-view');
       const door = document.querySelector('.tower-door');
       const blackout = document.querySelector('.blackout');
       const castleInterior = document.querySelector('.castle-interior');
       const combat = document.querySelector('.combat');
+      const savedRun = readSavedRun();
+      resumeButton.hidden = !savedRun;
 
       function ease(progress) {
         const fraction = Math.max(0, Math.min(1, progress));
         return fraction * fraction * (3 - 2 * fraction);
       }
 
-      function revealCastle() {
+      function revealCastle(saved) {
         towerView.hidden = true;
         castleInterior.hidden = false;
-        startEncounter();
         combat.hidden = false;
+        if (saved) restoreRun(saved);
+        else startEncounter();
         blackout.hidden = true;
         combat.focus({ preventScroll: true });
       }
 
-      skipToBossButton.addEventListener('click', () => {
+      resumeButton.addEventListener('click', () => {
         startScreen.hidden = true;
-        run.floor = bossFloor;
-        revealCastle();
-      });
-
-      testShopsButton.addEventListener('click', () => {
-        startScreen.hidden = true;
-        prepareShopTest();
-        revealCastle();
-        openShop('items');
+        revealCastle(savedRun);
       });
 
       startButton.addEventListener('click', () => {
