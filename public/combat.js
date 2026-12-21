@@ -3,17 +3,18 @@ const cardTypes = [
   { name: 'Basic Paper', type: 'paper', damage: 0, shieldGain: 10, shieldDamage: 0 },
   { name: 'Basic Scissors', type: 'scissors', damage: 10, shieldGain: 0, shieldDamage: 25 }
 ];
+const handTypeOrder = cardTypes.map(card => card.type);
 
 const modifiersByType = {
   rock: [
     { id: 'rock-damage', value: 25, text: '+25 damage' },
     { id: 'rock-all', value: 15, text: '+15 damage to all enemies' },
     { id: 'rock-unshielded', value: 30, text: '+30 damage to enemies with no shield' },
-    { id: 'rock-attack', value: 10, text: '+10 attack this turn, applied before damage' },
+    { id: 'rock-attack', value: 10, text: '+10 Rock damage this turn, applied before damage' },
     { id: 'rock-draw', value: 1, text: 'Draw another Rock card' }
   ],
   paper: [
-    { id: 'paper-heal', value: 10, text: 'Heal 10 HP' },
+    { id: 'paper-heal', value: 20, text: 'Heal 20 HP' },
     { id: 'paper-shield-over-time', value: 10, turns: 3, text: 'Gain 10 shield per turn for 3 turns' },
     { id: 'paper-shield', value: 20, text: 'Gain 20 extra shield' },
     { id: 'paper-persistent-shield', value: 1, text: 'Shield persists for the rest of this floor' },
@@ -30,6 +31,8 @@ const modifiersByType = {
 const modifierOfferSize = 3;
 const copiesPerCard = 3;
 const handSizeLimit = 5;
+const cardPreviewHoldDuration = 1000;
+const cardPreviewMoveTolerance = 12;
 const enemyAttackDamage = 8;
 const enemyShieldGain = 15;
 const enemyHealAmount = 15;
@@ -47,17 +50,38 @@ const healthPotionHealing = 20;
 const buffPotionDamage = 10;
 const buffPotionTurns = 3;
 const defensePotionShield = 25;
-const shopFloors = new Set([3, 9]);
-const restFloors = new Set([6, 10]);
-const bossFloor = 11;
+const bossFloor = 30;
+const floorsPerBlock = 5;
+const minimumFightsPerBlock = 2;
+const maximumFightStreak = 3;
+const fallbackShopFloor = 12;
+const fixedFloors = {
+  1: { kind: 'fight', enemies: 1 },
+  2: { kind: 'fight', enemies: 1 },
+  20: { kind: 'fight', enemies: 3 },
+  29: { kind: 'rest' },
+  [bossFloor]: { kind: 'boss', enemies: 1 }
+};
 const restHealing = 40;
 const shopItems = [
-  { id: 'health', name: 'Green Health Potion', cost: 25, description: `Heal ${healthPotionHealing} HP`, color: '#78c993' },
-  { id: 'buff', name: 'Red Buff Potion', cost: 35, description: `+${buffPotionDamage} damage for ${buffPotionTurns} turns`, color: '#ec8883' },
-  { id: 'defense', name: 'Blue Defense Potion', cost: 30, description: `Gain ${defensePotionShield} shield`, color: '#96c9ef' },
-  { id: 'upgrade', name: 'Card Upgrader', cost: 50, description: 'Add a type-specific modifier to one card', color: '#f4bd69' },
-  { id: 'smoke', name: 'Smoke Bomb', cost: 40, description: 'Skip one combat floor', color: '#d3c6e0' }
+  { id: 'health', slot: 1, name: 'Green Health Potion', cost: 30, description: `Heal ${healthPotionHealing} HP`, color: '#78c993' },
+  { id: 'buff', slot: 1, name: 'Red Buff Potion', cost: 30, description: `+${buffPotionDamage} damage for ${buffPotionTurns} turns`, color: '#ec8883' },
+  { id: 'defense', slot: 1, name: 'Blue Defense Potion', cost: 30, description: `Gain ${defensePotionShield} shield`, color: '#96c9ef' },
+  { id: 'upgrade', slot: 2, name: 'Card Upgrader', cost: 50, description: 'Add a type-specific modifier to one card', color: '#f4bd69' },
+  { id: 'smoke', slot: 2, name: 'Smoke Bomb', cost: 50, description: 'Skip one combat floor', color: '#d3c6e0' },
+  { id: 'boulder', slot: 3, name: 'Boulder', cost: 100, description: 'Instantly defeat one target enemy', color: '#9ba4b1' },
+  { id: 'blank', slot: 3, name: 'Blank Card', cost: 100, description: 'Duplicate one card in your deck', color: '#e7ddca' },
+  { id: 'rusty', slot: 3, name: 'Rusty Scissors', cost: 100, description: 'Destroy one card in your deck', color: '#c48d6e' }
 ];
+const quillAndInk = { id: 'quill', name: 'Quill And Ink', description: 'Replace a card’s modifier with a different one', color: '#bcc4e6' };
+const quillBaseCost = 50;
+const quillCostIncrease = 25;
+const armoryUpgrades = [
+  { id: 'armor', name: 'Chestplate', bonus: 5, description: 'Passively block 5 damage from every attack', color: '#9ab1c8' },
+  { id: 'fist', name: 'Bronze Fist', bonus: 5, description: 'Damage-dealing cards deal 5 extra damage', color: '#cb925c' },
+  { id: 'cane', name: 'Old Cane', bonus: 5, description: 'Heal 5 HP at the start of every turn', color: '#a77c59' }
+];
+const armoryPrices = [200, 300, 500];
 const enemyActions = {
   attack: { icon: '🗡️', label: 'Attack', value: enemyAttackDamage },
   shield: { icon: '🛡️', label: 'Defend', value: enemyShieldGain },
@@ -69,7 +93,6 @@ const enemyActions = {
   guardCooldown: { icon: '', label: 'On Cooldown' }
 };
 const enemyActionOptions = ['attack', 'shield', 'heal', 'discard'];
-const enemyCounts = { 1: 1, 2: 1, 4: 1, 5: 2, 7: 3, 8: 2, 11: 1 };
 const baseEnemy = {
   maxHealth,
   attack: enemyAttackDamage,
@@ -103,24 +126,29 @@ const startingState = {
   playerShield: 0,
   shieldPersists: false,
   enemyShieldPenalty: 0,
-  attackBonus: 0,
+  rockDamageBonus: 0,
   turn: 1
 };
 
 const state = {};
 const run = {
   floor: 1,
+  floorPlan: createFloorPlan(),
+  shopTesting: false,
   gold: 0,
   floorEntryHealth: maxHealth,
   deck: cardTypes.flatMap(card => Array.from({ length: copiesPerCard }, () => ({ ...card, modifiers: [] }))),
-  inventory: { health: 1, buff: 1, defense: 1, upgrade: 1, smoke: 1 },
+  inventory: { health: 1, buff: 1, defense: 1, upgrade: 1, smoke: 1, boulder: 0, blank: 0, rusty: 0 },
+  armoryItems: [],
   buffTurns: 0
 };
 let shopStock = [];
+let armoryOffer;
 const soldItems = new Set();
 let stockedFloor;
+let activeVendor;
+let quillUsesOnFloor = 0;
 let enemyResponseTimer;
-const floorCount = document.querySelectorAll('.tower-floor').length;
 const castleScene = document.querySelector('.castle-interior');
 const battlefield = document.querySelector('.battlefield');
 const enemyLine = document.querySelector('.enemy-line');
@@ -132,13 +160,23 @@ const playerHpBar = document.querySelector('#player-hp');
 const playerShieldBadge = document.querySelector('#player-shield');
 const combatStatus = document.querySelector('#combat-status');
 const hand = document.querySelector('.hand');
-const resetButton = document.querySelector('#reset-combat');
-const testSuppliesButton = document.querySelector('#test-supplies');
+let dismissingCardPreview = false;
+let handPanFrame;
+let handPanDirection = 0;
+let previousHandPanTime;
+const skipFloorButton = document.querySelector('#skip-floor');
+const towerMapButton = document.querySelector('#open-tower-map');
+const towerMap = document.querySelector('#tower-map');
+const towerMapFloors = document.querySelector('#tower-map-floors');
+const rerollShopsButton = document.querySelector('#reroll-shops');
+const exitShopTestButton = document.querySelector('#exit-shop-test');
 const endTurnButton = document.querySelector('#end-turn');
 const cancelTargetingButton = document.querySelector('#cancel-targeting');
 const inventory = document.querySelector('.inventory');
+const armoryInventory = document.querySelector('.armory-inventory');
 const shop = document.querySelector('.shop');
 const shopItemList = document.querySelector('.shop-items');
+const quillService = document.querySelector('#quill-service');
 const shopStatus = document.querySelector('#shop-status');
 const upgradePicker = document.querySelector('#upgrade-picker');
 const upgradeDeck = document.querySelector('#upgrade-deck');
@@ -148,11 +186,13 @@ const upgradeStatus = document.querySelector('#upgrade-status');
 const modifierOffers = new Map();
 const floorScene = document.querySelector('#floor-scene');
 const shopWagon = document.querySelector('#shop-wagon');
+const armoryWagon = document.querySelector('#armory-wagon');
 const closeShop = document.querySelector('#close-shop');
 const floorDoorway = document.querySelector('#floor-doorway');
 const restButton = document.querySelector('#rest');
 const focusButton = document.querySelector('#focus');
-let upgradingFromFocus = false;
+let deckPickerAction;
+let floorChanging = false;
 
 function livingEnemies() {
   return state.enemies.filter(enemy => enemy.health > 0);
@@ -163,13 +203,21 @@ function attackDamage(enemy) {
   const guardedBoss = enemy.kind === 'boss' && livingEnemies().some(fighter => fighter.kind === 'guard');
   const scaledDamage = guardedBoss ? Math.round(damage / 2) : damage;
   const penalty = enemy.attackPenalty + (enemy.shield > 0 ? enemy.shieldedAttackPenalty : 0);
-  return Math.max(0, scaledDamage - penalty);
+  return Math.max(0, scaledDamage - penalty - armoryBonus('armor'));
+}
+
+function armoryBonus(id) {
+  return run.armoryItems.find(item => item.id === id)?.bonus ?? 0;
+}
+
+function healFromCane() {
+  state.playerHealth = Math.min(maxHealth, state.playerHealth + armoryBonus('cane'));
 }
 
 function createEnemies() {
-  const count = enemyCounts[run.floor];
+  const count = run.floorPlan[run.floor].enemies;
   enemyLine.dataset.count = run.floor === bossFloor ? bossStats.summonCount + 1 : count;
-  const stats = { 4: strongerEnemy, 5: strongerEnemy, 8: advancedEnemy }[run.floor] ?? baseEnemy;
+  const stats = run.floor >= 8 ? advancedEnemy : (run.floor >= 4 ? strongerEnemy : baseEnemy);
   const enemies = Array.from({ length: count }, (_, index) => {
     if (run.floor === bossFloor) {
       return createEnemy('Boss', bossStats, 'boss');
@@ -193,7 +241,9 @@ function createEnemy(name, stats, kind = 'normal') {
   };
   model.addEventListener('click', () => {
     const pending = state.pendingCard;
-    if (pending && enemy.health > 0) playTurn(pending.index, pending.restoreFocus, enemy);
+    if (!pending || enemy.health === 0) return;
+    if (pending.item === 'boulder') useBoulder(enemy);
+    else playTurn(pending.index, pending.restoreFocus, enemy);
   });
   prepareEnemyTurn(enemy);
   return enemy;
@@ -207,31 +257,119 @@ function shuffle(pile) {
   return pile;
 }
 
+function createFloorPlan() {
+  const plan = buildFloorPlan(fixedFloors);
+  if (Object.values(plan).some(floor => floor.kind === 'shop')) return plan;
+  return buildFloorPlan({ ...fixedFloors, [fallbackShopFloor]: { kind: 'shop' } }, plan);
+}
+
+function buildFloorPlan(requiredFloors, previousPlan) {
+  const plan = {};
+
+  function placeFloor(floor, fightsInBlock, fightStreak) {
+    if (floor > bossFloor) return true;
+    const required = requiredFloors[floor];
+    const preferred = previousPlan?.[floor];
+    const room = { kind: previousPlan || Math.random() >= 0.5 ? 'rest' : 'shop' };
+    const fight = preferred?.kind === 'fight' ? preferred :
+      { kind: 'fight', enemies: 1 + Math.floor(Math.random() * 3) };
+    const options = required ? [required] :
+      (previousPlan ? (preferred.kind === 'fight' ? [fight, room] : [room, fight]) : shuffle([fight, room]));
+    const remainingInBlock = (floorsPerBlock - floor % floorsPerBlock) % floorsPerBlock;
+
+    for (const option of options) {
+      const isFight = option.kind === 'fight' || option.kind === 'boss';
+      const nextStreak = isFight ? fightStreak + 1 : 0;
+      const nextFightCount = fightsInBlock + Number(isFight);
+      if (nextStreak > maximumFightStreak || nextFightCount + remainingInBlock < minimumFightsPerBlock) continue;
+      plan[floor] = option;
+      if (placeFloor(floor + 1, remainingInBlock === 0 ? 0 : nextFightCount, nextStreak)) return true;
+    }
+    return false;
+  }
+
+  placeFloor(1, 0, 0);
+  return plan;
+}
+
+function currentFloorKind() {
+  return run.floorPlan[run.floor].kind;
+}
+
 function refillHand() {
   state.drawPile = shuffle([...state.drawPile, ...state.discard]);
   state.discard = [];
   while (state.hand.length < handSizeLimit && state.drawPile.length > 0) {
     state.hand.push(state.drawPile.pop());
   }
+  sortHandByType();
 }
 
-function openShop() {
-  if (stockedFloor !== run.floor) {
-    stockedFloor = run.floor;
-    shopStock = shuffle([...shopItems]);
-    soldItems.clear();
+function sortHandByType() {
+  state.hand.sort((left, right) => handTypeOrder.indexOf(left.type) - handTypeOrder.indexOf(right.type));
+}
+
+function updateHandPan(event) {
+  const slot = hand.firstElementChild;
+  if (event.pointerType !== 'mouse' || hand.hidden || !slot || hand.scrollWidth <= hand.clientWidth) {
+    handPanDirection = 0;
+    return;
   }
-  document.querySelector('#shop-heading').textContent = `Floor ${run.floor} Shop`;
+
+  const bounds = hand.getBoundingClientRect();
+  const insideStrip = event.clientX >= bounds.left && event.clientX <= bounds.right &&
+    event.clientY >= bounds.bottom - slot.offsetHeight && event.clientY <= bounds.bottom;
+  const position = (event.clientX - bounds.left) / bounds.width;
+  handPanDirection = 0;
+  if (insideStrip && position < 0.4) handPanDirection = (position - 0.4) / 0.4;
+  if (insideStrip && position > 0.6) handPanDirection = (position - 0.6) / 0.4;
+  if (handPanDirection !== 0 && handPanFrame === undefined) {
+    previousHandPanTime = undefined;
+    handPanFrame = requestAnimationFrame(panHand);
+  }
+}
+
+function panHand(now) {
+  handPanFrame = undefined;
+  if (hand.hidden || handPanDirection === 0) return;
+
+  const maximum = hand.scrollWidth - hand.clientWidth;
+  const elapsed = Math.min(now - (previousHandPanTime ?? now - 16), 32);
+  previousHandPanTime = now;
+  const distance = Math.max(1, Math.abs(handPanDirection) * elapsed * 1.7);
+  hand.scrollLeft = Math.max(0, Math.min(maximum, hand.scrollLeft + Math.sign(handPanDirection) * distance));
+  const atEdge = handPanDirection < 0 ? hand.scrollLeft === 0 : hand.scrollLeft >= maximum;
+  if (!atEdge) handPanFrame = requestAnimationFrame(panHand);
+}
+
+function prepareShopStock(reroll = false) {
+  if (!reroll && stockedFloor === run.floor) return;
+  stockedFloor = run.floor;
+  shopStock = [1, 2, 3].map(slot => {
+    const options = shopItems.filter(item => item.slot === slot);
+    return options[Math.floor(Math.random() * options.length)];
+  });
+  quillUsesOnFloor = 0;
+  soldItems.clear();
+  const alternatives = armoryUpgrades.filter(item => item !== armoryOffer);
+  const unowned = alternatives.filter(item => !run.armoryItems.includes(item));
+  const eligible = unowned.length > 0 ? unowned : alternatives;
+  armoryOffer = eligible[Math.floor(Math.random() * eligible.length)];
+}
+
+function openShop(vendor) {
+  activeVendor = vendor;
+  document.querySelector('#shop-heading').textContent = vendor === 'armory' ? 'The Armory' : `Floor ${run.floor} Shop`;
   floorScene.hidden = true;
   shop.hidden = false;
-  shopStatus.textContent = 'Spend gold on items or upgrade a card in your deck.';
+  shopStatus.textContent = vendor === 'armory' ? 'Spend coins to buy permanent upgrades.' : 'Spend coins for items.';
   renderShop();
   renderInventory();
   closeShop.focus();
 }
 
 function restPlayer() {
-  if (floorScene.hidden || !restFloors.has(run.floor) || state.playerHealth >= maxHealth) return;
+  if (floorScene.hidden || currentFloorKind() !== 'rest' || state.playerHealth >= maxHealth) return;
   const recovered = Math.min(restHealing, maxHealth - state.playerHealth);
   state.playerHealth += recovered;
   moveToNextFloor();
@@ -242,20 +380,23 @@ function hasUnupgradedCards() {
 }
 
 function focusAtRestFloor() {
-  if (floorScene.hidden || !restFloors.has(run.floor) || !hasUnupgradedCards()) return;
-  openUpgradePicker(true);
+  if (floorScene.hidden || currentFloorKind() !== 'rest' || !hasUnupgradedCards()) return;
+  openDeckPicker('focus');
 }
 
-function openUpgradePicker(fromFocus) {
-  upgradingFromFocus = fromFocus;
+function openDeckPicker(action) {
+  deckPickerAction = action;
   modifierOffers.clear();
+  const headings = { quill: quillAndInk.name, blank: 'Blank Card', rusty: 'Rusty Scissors', focus: 'Focus' };
+  document.querySelector('#deck-picker-heading').textContent = headings[action] ?? 'Card Upgrader';
   showUpgradeDeck();
   upgradePicker.showModal();
 }
 
 function renderDeckCards(container, selectCard) {
   container.replaceChildren(...run.deck.flatMap((card, index) => {
-    if (card.modifiers.length > 0) return [];
+    if (deckPickerAction === 'quill' && card.modifiers.length === 0) return [];
+    if (['upgrade', 'focus'].includes(deckPickerAction) && card.modifiers.length > 0) return [];
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'deck-card';
@@ -271,15 +412,24 @@ function showUpgradeDeck() {
   upgradeDeck.hidden = false;
   modifierOptions.hidden = true;
   cancelUpgrade.hidden = false;
-  upgradeStatus.textContent = 'Choose a card that has not been upgraded.';
-  renderDeckCards(upgradeDeck, showModifierOptions);
+  const prompts = {
+    blank: 'Choose a card to duplicate.',
+    rusty: 'Choose a card to destroy.',
+    quill: 'Choose a modified card to change.'
+  };
+  upgradeStatus.textContent = prompts[deckPickerAction] ?? 'Choose a card that has not been upgraded.';
+  const selectCard = ['blank', 'rusty'].includes(deckPickerAction) ? useDeckItem : showModifierOptions;
+  renderDeckCards(upgradeDeck, selectCard);
 }
 
 function showModifierOptions(deckIndex) {
   const card = run.deck[deckIndex];
-  if (!card || card.modifiers.length > 0) return;
-  const available = modifiersByType[card.type];
-  if (!available) {
+  const remodifying = deckPickerAction === 'quill';
+  if (!card || (card.modifiers.length > 0) !== remodifying) return;
+  const available = modifiersByType[card.type]?.filter(modifier =>
+    !card.modifiers.some(current => current.id === modifier.id)
+  );
+  if (!available?.length) {
     upgradeStatus.textContent = `No modifiers are available for ${card.type} cards yet. Choose another card.`;
     return;
   }
@@ -302,16 +452,27 @@ function showModifierOptions(deckIndex) {
 
 function applyModifier(deckIndex, modifier) {
   const card = run.deck[deckIndex];
-  if (!card || card.modifiers.length > 0 || (!upgradingFromFocus && !canUseItem('upgrade'))) return;
-  if (!upgradingFromFocus) run.inventory.upgrade--;
+  const remodifying = deckPickerAction === 'quill';
+  if (!card || (card.modifiers.length > 0) !== remodifying ||
+      !modifierOffers.get(deckIndex)?.includes(modifier)) return;
+  if (remodifying) {
+    if (!canUseQuill()) return;
+    run.gold -= quillPrice();
+    quillUsesOnFloor++;
+    goldAmount.textContent = run.gold;
+  } else if (deckPickerAction === 'upgrade') {
+    if (!canUseItem('upgrade')) return;
+    run.inventory.upgrade--;
+  }
   card.name = card.name.replace(/^Basic /, '');
-  card.modifiers = [...card.modifiers, modifier];
+  card.modifiers = [modifier];
   upgradePicker.close();
   const message = `${card.name}: ${modifier.text}.`;
-  if (upgradingFromFocus) {
+  if (deckPickerAction === 'focus') {
     moveToNextFloor();
-  } else if (shopFloors.has(run.floor)) {
+  } else if (currentFloorKind() === 'shop') {
     shopStatus.textContent = message;
+    if (remodifying) renderShop();
     renderInventory();
   } else {
     const copy = [...state.hand, ...state.drawPile, ...state.discard].find(item => item.deckIndex === deckIndex);
@@ -324,35 +485,64 @@ function applyModifier(deckIndex, modifier) {
 }
 
 function renderShop() {
-  const buttons = shopStock.map(item => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    const sold = soldItems.has(item.id);
-    button.disabled = sold || run.gold < item.cost;
-    const icon = createItemIcon(item);
-    const price = document.createElement('span');
-    price.className = 'shop-price';
-    if (sold) {
-      price.textContent = 'Sold';
-    } else {
-      const coin = document.createElement('span');
-      coin.className = 'gold-coin';
-      coin.setAttribute('aria-hidden', 'true');
-      price.append(coin, String(item.cost));
-      price.setAttribute('aria-label', `${item.cost} gold`);
-    }
-    button.append(icon, price);
-    button.addEventListener('click', () => buyItem(item));
-    const cost = sold ? 'Sold' : `${item.cost} gold`;
-    return itemWithTooltip(button, item, item.description, `${item.name}. ${item.description}. ${cost}.`);
+  const isArmory = activeVendor === 'armory';
+  const stock = isArmory ? [armoryOffer] : shopStock;
+  const buttons = stock.map(item => {
+    const owned = isArmory && run.armoryItems.includes(item);
+    const sold = owned || soldItems.has(item.id);
+    const cost = isArmory ? armoryPrices[run.armoryItems.length] : item.cost;
+    const status = owned ? 'Owned' : (sold ? 'Sold' : '');
+    return createShopTile(item, cost, sold || run.gold < cost, () => buyItem(item), status);
   });
   shopItemList.replaceChildren(...buttons);
+  quillService.hidden = isArmory;
+  if (!isArmory) {
+    quillService.replaceChildren(createShopTile(quillAndInk, quillPrice(), !canUseQuill(), () => openDeckPicker('quill')));
+  }
+}
+
+function createShopTile(item, cost, disabled, onSelect, status = '') {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.disabled = disabled;
+  const price = document.createElement('span');
+  price.className = 'shop-price';
+  if (status) {
+    price.textContent = status;
+  } else {
+    const coin = document.createElement('span');
+    coin.className = 'gold-coin';
+    coin.setAttribute('aria-hidden', 'true');
+    price.append(coin, String(cost));
+    price.setAttribute('aria-label', `${cost} gold`);
+  }
+  button.append(createItemIcon(item), price);
+  button.addEventListener('click', onSelect);
+  const priceLabel = status || `${cost} gold`;
+  return itemWithTooltip(button, item, item.description, `${item.name}. ${item.description}. ${priceLabel}.`);
+}
+
+function quillPrice() {
+  return quillBaseCost + quillUsesOnFloor * quillCostIncrease;
+}
+
+function canUseQuill() {
+  return !shop.hidden && activeVendor === 'items' && currentFloorKind() === 'shop' &&
+    run.gold >= quillPrice() && run.deck.some(card => card.modifiers.length > 0);
 }
 
 function buyItem(item) {
-  if (!shopFloors.has(run.floor) || soldItems.has(item.id) || run.gold < item.cost) return;
-  run.inventory[item.id]++;
-  run.gold -= item.cost;
+  const isArmory = activeVendor === 'armory';
+  const cost = isArmory ? armoryPrices[run.armoryItems.length] : item.cost;
+  if (currentFloorKind() !== 'shop' || soldItems.has(item.id) || cost === undefined || run.gold < cost) return;
+  if (isArmory) {
+    if (item !== armoryOffer || run.armoryItems.includes(item)) return;
+    run.armoryItems.push(item);
+  } else {
+    if (!shopStock.includes(item)) return;
+    run.inventory[item.id]++;
+  }
+  run.gold -= cost;
   soldItems.add(item.id);
   goldAmount.textContent = run.gold;
   shopStatus.textContent = `Purchased ${item.name}.`;
@@ -363,7 +553,9 @@ function buyItem(item) {
 function canUseItem(id) {
   if (run.inventory[id] <= 0 || (id === 'smoke' && run.floor === bossFloor)) return false;
   if (id === 'upgrade' && !hasUnupgradedCards()) return false;
-  if (id === 'upgrade' && shopFloors.has(run.floor) && (!shop.hidden || !floorScene.hidden)) return true;
+  if (id === 'rusty' && run.deck.length <= 1) return false;
+  if (['upgrade', 'blank', 'rusty'].includes(id) && currentFloorKind() === 'shop' &&
+      (!shop.hidden || !floorScene.hidden)) return true;
   if (battlefield.hidden || hand.hidden || state.playerHealth === 0 || state.pendingCard ||
       enemyResponseTimer !== undefined || livingEnemies().length === 0) return false;
   if (id === 'health') return state.playerHealth < maxHealth;
@@ -409,6 +601,7 @@ function renderInventory() {
     const button = document.createElement('button');
     button.type = 'button';
     const count = run.inventory[item.id];
+    button.dataset.item = item.id;
     const detail = item.id === 'smoke' && run.floor === bossFloor
       ? 'Unavailable on boss floors' : item.description;
     button.disabled = !canUseItem(item.id);
@@ -429,12 +622,30 @@ function renderInventory() {
     buttons.push(indicator);
   }
   inventory.replaceChildren(...buttons);
+  armoryInventory.replaceChildren(...run.armoryItems.map(item => {
+    const badge = document.createElement('button');
+    badge.type = 'button';
+    badge.disabled = true;
+    badge.append(createItemIcon(item));
+    return itemWithTooltip(badge, item, item.description, `${item.name}. ${item.description}. Always active.`);
+  }));
 }
 
 function useItem(id) {
   if (!canUseItem(id)) return;
-  if (id === 'upgrade') {
-    openUpgradePicker(false);
+  if (['upgrade', 'blank', 'rusty'].includes(id)) {
+    openDeckPicker(id);
+    return;
+  }
+  if (id === 'boulder') {
+    const targets = livingEnemies();
+    if (targets.length === 1) {
+      useBoulder(targets[0]);
+    } else {
+      state.pendingCard = { item: id };
+      renderEncounter('Select an enemy to defeat with the Boulder.');
+      targets[0].model.focus({ preventScroll: true });
+    }
     return;
   }
 
@@ -442,7 +653,7 @@ function useItem(id) {
   if (id === 'smoke') {
     battlefield.hidden = true;
     hand.hidden = true;
-    resetButton.disabled = true;
+    skipFloorButton.disabled = true;
     endTurnButton.hidden = true;
     renderInventory();
     showFloorExit(`Floor ${run.floor} skipped with a smoke bomb.`);
@@ -460,54 +671,114 @@ function useItem(id) {
   renderEncounter(`Used ${shopItems.find(item => item.id === id).name}.`);
 }
 
-function grantTestSupplies() {
-  if (testSuppliesButton.disabled) return;
-  for (const item of shopItems) run.inventory[item.id]++;
-  run.inventory.upgrade += 2;
+function useDeckItem(deckIndex) {
+  const card = run.deck[deckIndex];
+  if (!card || !canUseItem(deckPickerAction)) return;
+  const inBattle = !battlefield.hidden && !hand.hidden;
+  const duplicate = deckPickerAction === 'blank';
+  run.inventory[deckPickerAction]--;
 
-  run.deck = cardTypes.map(card => ({ ...card, modifiers: [] }));
+  if (duplicate) {
+    const copy = { ...card, modifiers: [...card.modifiers] };
+    if (inBattle) state.drawPile.push({ ...copy, deckIndex: run.deck.length });
+    run.deck.push(copy);
+  } else {
+    run.deck.splice(deckIndex, 1);
+    if (inBattle) {
+      for (const pile of ['hand', 'drawPile', 'discard']) {
+        state[pile] = state[pile].filter(entry => entry.deckIndex !== deckIndex);
+        state[pile].forEach(entry => {
+          if (entry.deckIndex > deckIndex) entry.deckIndex--;
+        });
+      }
+    }
+  }
 
-  const message = 'Added test items and reset your deck to three Basic cards.';
-  if (!battlefield.hidden && !hand.hidden) {
-    state.hand = [];
-    state.discard = [];
-    state.drawPile = run.deck.map((card, deckIndex) => ({ ...card, deckIndex }));
-    refillHand();
+  upgradePicker.close();
+  const message = duplicate ? `Duplicated ${card.name}.` : `Destroyed ${card.name}.`;
+  if (inBattle) {
     renderEncounter(message);
   } else {
+    shopStatus.textContent = message;
     renderInventory();
-    if (!shop.hidden) shopStatus.textContent = message;
   }
+}
+
+function prepareShopTest() {
+  run.shopTesting = true;
+  run.floor = Number(Object.keys(run.floorPlan).find(floor => run.floorPlan[floor].kind === 'shop'));
+  run.gold = 2000;
+  run.deck[0] = { ...run.deck[0], name: 'Rock', modifiers: [modifiersByType.rock[0]] };
+  goldAmount.textContent = run.gold;
+}
+
+function openTowerMap() {
+  let currentFloor;
+  const entries = [];
+  for (let number = bossFloor; number >= 1; number--) {
+    const floor = run.floorPlan[number];
+    const entry = document.createElement('li');
+    entry.className = 'map-floor';
+    entry.dataset.kind = floor.kind;
+    const label = document.createElement('strong');
+    label.textContent = `Floor ${number}`;
+    const details = document.createElement('span');
+    const descriptions = {
+      fight: floor.enemies === 1 ? 'Fight · One enemy' : `Fight · ${floor.enemies} enemies`,
+      rest: 'Rest / Focus',
+      shop: 'Item Shop / Armory',
+      boss: 'Final Boss'
+    };
+    details.textContent = descriptions[floor.kind];
+    if (number === run.floor) {
+      entry.setAttribute('aria-current', 'location');
+      currentFloor = entry;
+    }
+    entry.append(label, details);
+    entries.push(entry);
+  }
+  towerMapFloors.replaceChildren(...entries);
+  towerMap.showModal();
+  currentFloor?.scrollIntoView({ block: 'center' });
 }
 
 function startEncounter() {
   clearTimeout(enemyResponseTimer);
   enemyResponseTimer = undefined;
-  testSuppliesButton.disabled = false;
-  floorNumber.textContent = `Floor ${run.floor}`;
+  skipFloorButton.hidden = run.shopTesting || run.floor === bossFloor;
+  skipFloorButton.disabled = false;
+  towerMapButton.hidden = run.shopTesting;
+  floorDoorway.hidden = run.shopTesting;
+  rerollShopsButton.hidden = !run.shopTesting;
+  exitShopTestButton.hidden = !run.shopTesting;
+  floorNumber.textContent = run.shopTesting ? 'Shop Test' : `Floor ${run.floor}`;
   nextFloorButton.hidden = true;
-  const hasFight = Boolean(enemyCounts[run.floor]);
+  const floorKind = currentFloorKind();
+  const hasFight = floorKind === 'fight' || floorKind === 'boss';
   castleScene.classList.toggle('boss-room', run.floor === bossFloor);
+  hand.scrollLeft = 0;
   battlefield.hidden = !hasFight;
   hand.hidden = !hasFight;
-  resetButton.hidden = !hasFight;
   endTurnButton.hidden = !hasFight;
   cancelTargetingButton.hidden = true;
   shop.hidden = true;
-  const hasShop = shopFloors.has(run.floor);
-  const hasRest = restFloors.has(run.floor);
+  const hasShop = floorKind === 'shop';
+  if (hasShop) prepareShopStock();
+  const hasRest = floorKind === 'rest';
   floorScene.hidden = !hasShop && !hasRest;
   shopWagon.hidden = !hasShop;
+  armoryWagon.hidden = !hasShop;
   restButton.hidden = !hasRest;
   focusButton.hidden = !hasRest;
   if (!hasFight) {
     if (!floorScene.hidden) {
       combatStatus.classList.add('visually-hidden');
+      restButton.querySelector('.scene-description').textContent = `Recover up to ${restHealing} HP`;
       restButton.setAttribute('aria-disabled', state.playerHealth >= maxHealth);
       focusButton.setAttribute('aria-disabled', !hasUnupgradedCards());
-      floorDoorway.focus({ preventScroll: true });
+      (run.shopTesting ? shopWagon : floorDoorway).focus({ preventScroll: true });
     } else {
-      showFloorExit(run.floor < floorCount ? 'No encounter on this floor.' : 'Tower complete.');
+      showFloorExit(run.floor < bossFloor ? 'No encounter on this floor.' : 'Tower complete.');
     }
     renderInventory();
     return;
@@ -522,7 +793,7 @@ function startEncounter() {
     pendingCard: null,
     enemies: createEnemies()
   });
-  resetButton.disabled = false;
+  healFromCane();
   refillHand();
   renderEncounter('Play cards or end your turn.');
 }
@@ -530,7 +801,7 @@ function startEncounter() {
 function showFloorExit(message) {
   combatStatus.textContent = message;
   combatStatus.classList.remove('visually-hidden');
-  if (run.floor < floorCount) {
+  if (!run.shopTesting && run.floor < bossFloor) {
     nextFloorButton.setAttribute('aria-label', `Next floor: Floor ${run.floor + 1}`);
     nextFloorButton.hidden = false;
     nextFloorButton.focus({ preventScroll: true });
@@ -540,7 +811,7 @@ function showFloorExit(message) {
 function completeFloor() {
   hand.hidden = true;
   renderInventory();
-  resetButton.disabled = true;
+  skipFloorButton.disabled = true;
   endTurnButton.hidden = true;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -561,7 +832,9 @@ function encounterGoldReward() {
 }
 
 async function moveToNextFloor() {
-  testSuppliesButton.disabled = true;
+  if (run.shopTesting || floorChanging || run.floor >= bossFloor) return;
+  floorChanging = true;
+  skipFloorButton.disabled = true;
   nextFloorButton.hidden = true;
   battlefield.hidden = true;
   shop.hidden = true;
@@ -580,7 +853,8 @@ async function moveToNextFloor() {
   }
 
   run.floor++;
-  run.floorEntryHealth = state.playerHealth;
+  run.floorEntryHealth = state.playerHealth ?? run.floorEntryHealth;
+  floorChanging = false;
   startEncounter();
   if (!hand.hidden) {
     combatStatus.textContent = `Floor ${run.floor}. Choose a card to attack.`;
@@ -638,7 +912,7 @@ function renderEncounter(message) {
   const showStatus = state.pendingCard !== null || state.enemies.some(enemy => enemy.healPending) ||
     livingEnemies().length === 0 || state.playerHealth === 0;
   endTurnButton.disabled = enemyResponseTimer !== undefined || showStatus;
-  testSuppliesButton.disabled = enemyResponseTimer !== undefined || state.pendingCard !== null;
+  skipFloorButton.disabled = floorChanging || enemyResponseTimer !== undefined || state.pendingCard !== null;
   cancelTargetingButton.hidden = state.pendingCard === null;
   combatStatus.textContent = message;
   combatStatus.classList.toggle('visually-hidden', !showStatus);
@@ -692,12 +966,14 @@ function baseCardDamage(card) {
   return card.damage + modifierValue(card, 'rock-damage');
 }
 
-function cardDamage(card) {
+function cardDamage(card, includeArmory = true) {
   const base = baseCardDamage(card);
-  const attack = base > 0 ? base + state.attackBonus + (run.buffTurns > 0 ? buffPotionDamage : 0) : 0;
+  const rockBonus = card.type === 'rock' ? state.rockDamageBonus : 0;
+  const attack = base > 0 ? base + rockBonus + (run.buffTurns > 0 ? buffPotionDamage : 0) : 0;
   const shieldDamage = Math.floor((state.playerShield + cardShieldGain(card)) / 2) *
     modifierValue(card, 'paper-shield-damage');
-  return attack + shieldDamage;
+  const total = attack + shieldDamage;
+  return total + (includeArmory && total > 0 ? armoryBonus('fist') : 0);
 }
 
 function cardShieldGain(card) {
@@ -725,6 +1001,60 @@ function renderCardFace(button, card, damage) {
   button.append(name, details, type);
 }
 
+function bindCardTouchPreview(button) {
+  let holdTimer;
+  let touchStart;
+  let revealedOnThisPress = false;
+
+  function stopHold() {
+    clearTimeout(holdTimer);
+    holdTimer = undefined;
+  }
+
+  button.addEventListener('pointerdown', event => {
+    stopHold();
+    revealedOnThisPress = false;
+    touchStart = event.pointerType === 'touch' ? event : undefined;
+    if (!touchStart) return;
+
+    holdTimer = setTimeout(() => {
+      if (!button.isConnected || button.disabled) return;
+      hand.querySelector('[data-preview]')?.removeAttribute('data-preview');
+      button.setAttribute('data-preview', '');
+      revealedOnThisPress = true;
+    }, cardPreviewHoldDuration);
+  });
+
+  button.addEventListener('pointermove', event => {
+    if (holdTimer === undefined || event.pointerId !== touchStart?.pointerId) return;
+    if (Math.hypot(event.clientX - touchStart.clientX, event.clientY - touchStart.clientY) > cardPreviewMoveTolerance) {
+      stopHold();
+    }
+  });
+  button.addEventListener('pointerup', stopHold);
+  button.addEventListener('pointercancel', stopHold);
+  button.addEventListener('contextmenu', event => {
+    if (touchStart) event.preventDefault();
+  });
+
+  return event => {
+    const touchClick = event.pointerType === 'touch' || (touchStart && event.detail !== 0);
+    return !touchClick || (button.hasAttribute('data-preview') && !revealedOnThisPress);
+  };
+}
+
+function dismissCardPreview(event) {
+  dismissingCardPreview = false;
+  if (event.pointerType !== 'touch') return;
+  const preview = hand.querySelector('[data-preview]');
+  if (!preview || preview.contains(event.target)) return;
+
+  preview.removeAttribute('data-preview');
+  dismissingCardPreview = true;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 function createCardButton(card, index) {
   const button = document.createElement('button');
   button.className = 'hand-card';
@@ -732,13 +1062,10 @@ function createCardButton(card, index) {
   button.disabled = enemyResponseTimer !== undefined || state.pendingCard !== null ||
     livingEnemies().length === 0 || state.playerHealth === 0;
   renderCardFace(button, card, cardDamage(card));
+  const canPlay = bindCardTouchPreview(button);
 
   button.addEventListener('click', event => {
-    if (event.pointerType === 'touch' && !button.hasAttribute('data-preview')) {
-      hand.querySelector('[data-preview]')?.removeAttribute('data-preview');
-      button.setAttribute('data-preview', '');
-      return;
-    }
+    if (!canPlay(event)) return;
     const restoreFocus = event.detail === 0;
     const [firstEnemy] = livingEnemies();
     if (livingEnemies().length > 1 && cardDamage(card) > 0 && !card.targetsAll) {
@@ -753,8 +1080,8 @@ function createCardButton(card, index) {
 }
 
 function playCard(card, target) {
-  state.attackBonus += modifierValue(card, 'rock-attack');
-  const damage = cardDamage(card);
+  state.rockDamageBonus += modifierValue(card, 'rock-attack');
+  const damage = cardDamage(card, false);
   const allEnemyDamage = modifierValue(card, 'rock-all');
   const unshieldedDamage = modifierValue(card, 'rock-unshielded');
   const shieldGain = cardShieldGain(card);
@@ -778,7 +1105,8 @@ function playCard(card, target) {
   for (const enemy of enemies) {
     const primary = card.targetsAll || enemy === target;
     const bonus = primary && enemy.shield === 0 ? unshieldedDamage : 0;
-    const total = allEnemyDamage + (primary ? damage + bonus : 0);
+    const attack = allEnemyDamage + (primary ? damage + bonus : 0);
+    const total = attack + (attack > 0 || (primary && pierce > 0) ? armoryBonus('fist') : 0);
     const shieldDamage = primary ? card.shieldDamage : 0;
     if (total > 0 || shieldDamage > 0 || (primary && pierce > 0)) {
       results.push(damageEnemy(enemy, total, shieldDamage, primary ? pierce : 0, primary ? shieldBreak : 0));
@@ -806,6 +1134,7 @@ function drawRockCards(count) {
     state.hand.push(card);
     drawn++;
   }
+  if (drawn > 0) sortHandByType();
   return drawn;
 }
 
@@ -858,7 +1187,8 @@ function takeEnemyAction(enemy) {
     state.playerShield -= blocked;
     const healthDamage = Math.min(state.playerHealth, damage - blocked);
     state.playerHealth -= healthDamage;
-    return `${enemy.name} attacked for ${damage}. You blocked ${blocked} and lost ${healthDamage} HP.`;
+    const result = `${enemy.name} attacked for ${damage}. You blocked ${blocked} and lost ${healthDamage} HP.`;
+    return result;
   }
 
   if (enemy.action === 'shield') {
@@ -911,7 +1241,7 @@ function takeEnemyAction(enemy) {
 function focusHandOrEndTurn(index, restoreFocus) {
   if (!restoreFocus) return;
   const next = hand.children[Math.min(index, hand.children.length - 1)]?.firstElementChild;
-  const fallback = endTurnButton.disabled ? resetButton : endTurnButton;
+  const fallback = endTurnButton.disabled ? towerMapButton : endTurnButton;
   (next && !next.disabled ? next : fallback).focus({ preventScroll: true });
 }
 
@@ -920,7 +1250,35 @@ function cancelTargeting() {
   if (!pending) return;
   state.pendingCard = null;
   renderEncounter('Targeting canceled. Choose a card or end your turn.');
-  focusHandOrEndTurn(pending.index, true);
+  if (pending.item) {
+    inventory.querySelector('[data-item="boulder"]')?.focus({ preventScroll: true });
+  } else {
+    focusHandOrEndTurn(pending.index, true);
+  }
+}
+
+function useBoulder(target) {
+  if (run.inventory.boulder <= 0 || target.health === 0) return;
+  state.pendingCard = null;
+  run.inventory.boulder--;
+  target.health = 0;
+  const result = `The Boulder defeated ${target.name}.`;
+  if (!settleVictory(result)) renderEncounter(result);
+}
+
+function settleVictory(result) {
+  if (state.enemies.some(enemy => enemy.kind === 'boss' && enemy.health === 0)) {
+    state.enemies.filter(enemy => enemy.kind === 'guard').forEach(guard => { guard.health = 0; });
+  }
+  if (livingEnemies().length === 0) {
+    state.playerShield = 0;
+    state.rockDamageBonus = 0;
+    run.buffTurns = Math.max(0, run.buffTurns - 1);
+    renderEncounter(`${result} Encounter cleared.`);
+    completeFloor();
+    return true;
+  }
+  return false;
 }
 
 function playTurn(index, restoreFocus, target) {
@@ -933,18 +1291,7 @@ function playTurn(index, restoreFocus, target) {
     queueBossHeal(healingBoss, result, restoreFocus);
     return;
   }
-  if (state.enemies.some(enemy => enemy.kind === 'boss' && enemy.health === 0)) {
-    state.enemies.filter(enemy => enemy.kind === 'guard').forEach(guard => { guard.health = 0; });
-  }
-  if (livingEnemies().length === 0) {
-    state.playerShield = 0;
-    state.attackBonus = 0;
-    run.buffTurns = Math.max(0, run.buffTurns - 1);
-    renderEncounter(`${result} Encounter cleared.`);
-    completeFloor();
-    return;
-  }
-
+  if (settleVictory(result)) return;
   const waiting = livingEnemies().filter(enemy => !enemy.acted);
   waiting.forEach(enemy => { enemy.cardsUntilAction--; });
   const enemyResults = resolveEnemyActions(waiting.filter(enemy => enemy.cardsUntilAction === 0));
@@ -1006,10 +1353,11 @@ function queueEnemyTurn(restoreFocus, forcedBoss) {
     const enemyResults = resolveEnemyActions(survivors.filter(enemy => !enemy.acted || enemy === forcedBoss));
     if (!state.shieldPersists) state.playerShield = 0;
     state.enemyShieldPenalty = 0;
-    state.attackBonus = 0;
+    state.rockDamageBonus = 0;
     run.buffTurns = Math.max(0, run.buffTurns - 1);
     if (state.playerHealth > 0) {
       state.turn++;
+      healFromCane();
       grantScheduledShield();
       refillHand();
       for (const enemy of livingEnemies()) {
@@ -1025,19 +1373,41 @@ function queueEnemyTurn(restoreFocus, forcedBoss) {
   renderEncounter(forcedBoss ? 'Boss healed. Enemy turn.' : 'Enemy turn.');
 }
 
-resetButton.addEventListener('click', startEncounter);
-testSuppliesButton.addEventListener('click', grantTestSupplies);
+skipFloorButton.addEventListener('click', () => {
+  if (!skipFloorButton.disabled && !skipFloorButton.hidden) moveToNextFloor();
+});
+towerMapButton.addEventListener('click', openTowerMap);
+rerollShopsButton.addEventListener('click', () => {
+  if (!run.shopTesting) return;
+  prepareShopStock(true);
+  renderShop();
+  shopStatus.textContent = 'Shop stock rerolled.';
+});
+exitShopTestButton.addEventListener('click', () => window.location.reload());
+document.addEventListener('pointerdown', dismissCardPreview, true);
+document.addEventListener('click', event => {
+  if (!dismissingCardPreview || (event.detail === 0 && event.pointerType !== 'touch')) return;
+  dismissingCardPreview = false;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
+document.addEventListener('pointermove', updateHandPan);
+window.addEventListener('blur', () => { handPanDirection = 0; });
+document.addEventListener('pointerout', event => {
+  if (!event.relatedTarget) handPanDirection = 0;
+});
 endTurnButton.addEventListener('click', endPlayerTurn);
 cancelTargetingButton.addEventListener('click', cancelTargeting);
 nextFloorButton.addEventListener('click', moveToNextFloor);
 restButton.addEventListener('click', () => restPlayer());
 focusButton.addEventListener('click', focusAtRestFloor);
-shopWagon.addEventListener('click', openShop);
+shopWagon.addEventListener('click', () => openShop('items'));
+armoryWagon.addEventListener('click', () => openShop('armory'));
 floorDoorway.addEventListener('click', moveToNextFloor);
 closeShop.addEventListener('click', () => {
   shop.hidden = true;
   floorScene.hidden = false;
-  shopWagon.focus({ preventScroll: true });
+  (activeVendor === 'armory' ? armoryWagon : shopWagon).focus({ preventScroll: true });
 });
 cancelUpgrade.addEventListener('click', () => {
   if (modifierOptions.hidden) upgradePicker.close();

@@ -8,6 +8,7 @@
       body {
         text-transform: capitalize;
         --floor-height: 24%;
+        --card-width: min(12rem, calc(100vw - 3rem));
         margin: 0;
         min-height: 100vh;
         background: radial-gradient(ellipse at 50% 55%, #303d4e, #151b24 75%);
@@ -506,6 +507,9 @@
         position: absolute;
         inset: 1rem auto auto 1rem;
         z-index: 2;
+      }
+
+      .resource-items {
         display: flex;
         align-items: center;
         gap: 0.55rem;
@@ -560,13 +564,24 @@
         color: #f4bd69;
         font-size: clamp(0.65rem, 2.5vw, 1rem);
         white-space: nowrap;
-        opacity: 0;
         transform: translateX(-50%);
         pointer-events: none;
       }
 
-      .scene-action:is(:hover, :focus-visible) .scene-label {
-        opacity: 1;
+      .scene-description {
+        position: absolute;
+        inset: calc(100% + 0.5rem) 0 auto;
+        padding: 0.25rem 0.15rem;
+        border-radius: 0.25rem;
+        background: #151b24;
+        color: #f5f1e8;
+        font-size: clamp(0.65rem, 2.25vw, 0.875rem);
+        font-weight: 400;
+        line-height: 1.25;
+      }
+
+      .scene-action {
+        filter: drop-shadow(0 0 0.3rem #f4bd6980);
       }
 
       .scene-action:is(:hover, :focus-visible) {
@@ -579,6 +594,7 @@
         height: 52%;
         margin-inline: auto;
         border-radius: 50% 50% 0 0 / 34% 34% 0 0;
+        box-shadow: inset 0 0 0 2px #f4bd6980;
       }
 
       #floor-doorway:is(:hover, :focus-visible) {
@@ -591,8 +607,13 @@
         width: min(26vw, 10rem);
       }
 
-      #shop-wagon {
+      .wagon-action {
+        width: min(26vw, 10rem);
         height: clamp(3rem, 13vw, 7rem);
+      }
+
+      #armory-wagon {
+        right: calc(50% + min(20vw, 9.5rem));
       }
 
       .wagon-shape {
@@ -604,8 +625,8 @@
         background: linear-gradient(#b58b65 0 38%, #745442 38%);
       }
 
-      #shop-wagon::before,
-      #shop-wagon::after {
+      .wagon-action::before,
+      .wagon-action::after {
         content: "";
         position: absolute;
         bottom: 0;
@@ -617,8 +638,27 @@
         background: radial-gradient(circle, #c49568 0 18%, #553d35 19% 64%, #291f1e 65%);
       }
 
-      #shop-wagon::before { left: 12%; }
-      #shop-wagon::after { right: 12%; }
+      .wagon-action::before { left: 12%; }
+      .wagon-action::after { right: 12%; }
+
+      .wagon-display {
+        position: absolute;
+        inset: 30% 13% 32%;
+        display: flex;
+        align-items: end;
+        justify-content: space-around;
+        gap: 0.2rem;
+        pointer-events: none;
+      }
+
+      .wagon-display .item-icon {
+        width: min(28%, 1.5rem);
+        height: 85%;
+      }
+
+      .wagon-display .item-icon-smoke {
+        height: 60%;
+      }
 
       #rest {
         height: clamp(1.65rem, 6vw, 3.4rem);
@@ -659,9 +699,11 @@
 
       #floor-number {
         position: absolute;
-        inset: 3.65rem auto auto 1rem;
+        inset: 1.5rem auto auto 50%;
         margin: 0;
         font-weight: 700;
+        transform: translateX(-50%);
+        white-space: nowrap;
       }
 
       #next-floor {
@@ -735,6 +777,16 @@
         width: 100%;
       }
 
+      .shop-service {
+        grid-template-columns: minmax(0, 10rem);
+        justify-content: center;
+        margin-top: 0.85rem;
+      }
+
+      .shop-service[hidden] {
+        display: none;
+      }
+
       .shop-items button span {
         font-size: 0.875rem;
         font-weight: 400;
@@ -805,6 +857,18 @@
         gap: clamp(0.15rem, 0.7vw, 0.35rem);
       }
 
+      .armory-inventory {
+        margin-top: 0.4rem;
+      }
+
+      .armory-inventory:empty {
+        display: none;
+      }
+
+      .combat .armory-inventory button:disabled {
+        opacity: 1;
+      }
+
       .inventory .item-entry {
         position: static;
       }
@@ -865,6 +929,53 @@
         border-radius: 60% 0 0;
       }
 
+      .item-icon-weapon {
+        clip-path: polygon(50% 0, 68% 15%, 61% 64%, 96% 64%, 96% 75%, 63% 75%, 63% 100%, 37% 100%, 37% 75%, 4% 75%, 4% 64%, 39% 64%, 32% 15%);
+        background: linear-gradient(var(--item-color) 0 63%, #ad7d47 63%);
+      }
+
+      .item-icon-armor {
+        clip-path: polygon(15% 5%, 35% 0, 42% 16%, 58% 16%, 65% 0, 85% 5%, 100% 28%, 80% 51%, 78% 100%, 22% 100%, 20% 51%, 0 28%);
+        background: linear-gradient(90deg, #667c91, var(--item-color) 50%, #667c91);
+      }
+
+      .item-icon-fist {
+        clip-path: polygon(0 37%, 14% 17%, 27% 17%, 27% 8%, 46% 8%, 46% 0, 65% 0, 65% 9%, 88% 9%, 100% 25%, 90% 61%, 76% 100%, 23% 100%, 15% 71%, 0 57%);
+        background: linear-gradient(90deg, #875c39, var(--item-color) 58%, #a76b40);
+      }
+
+      .item-icon-cane {
+        clip-path: polygon(12% 0, 74% 0, 92% 14%, 92% 31%, 73% 31%, 73% 17%, 33% 17%, 33% 100%, 12% 100%);
+      }
+
+      .item-icon-boulder {
+        clip-path: polygon(18% 13%, 54% 0, 82% 19%, 100% 55%, 88% 88%, 60% 100%, 20% 90%, 0 57%);
+        background: linear-gradient(135deg, var(--item-color) 45%, #627083 46%);
+      }
+
+      .item-icon-blank {
+        box-sizing: border-box;
+        border: 2px solid #aa9470;
+        border-radius: 0.16rem;
+        transform: rotate(-8deg);
+      }
+
+      .item-icon-rusty {
+        background: transparent;
+      }
+
+      .item-icon-rusty::after {
+        content: "✂";
+        display: grid;
+        place-items: center;
+        color: var(--item-color);
+        font-size: 1.35em;
+      }
+
+      .item-icon-quill {
+        clip-path: polygon(6% 94%, 31% 54%, 34% 31%, 57% 10%, 96% 0, 91% 32%, 73% 53%, 48% 58%, 12% 100%);
+      }
+
       .item-count {
         position: absolute;
         right: 0.12rem;
@@ -877,13 +988,14 @@
 
       .buff-indicator {
         position: absolute;
-        top: 4.25rem;
+        top: calc(100% + 0.25rem);
         left: 0;
         font-size: 0.8rem;
         white-space: nowrap;
       }
 
-      #upgrade-picker {
+      #upgrade-picker,
+      #tower-map {
         box-sizing: border-box;
         width: min(calc(100% - 2rem), 48rem);
         max-height: 86dvh;
@@ -893,8 +1005,38 @@
         color: #f5f1e8;
       }
 
-      #upgrade-picker::backdrop {
+      #upgrade-picker::backdrop,
+      #tower-map::backdrop {
         background: #080d15b3;
+      }
+
+      #tower-map {
+        width: min(calc(100% - 2rem), 28rem);
+      }
+
+      .map-floors {
+        max-height: 58dvh;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        margin-block: 0.75rem;
+        padding: 0;
+        list-style: none;
+      }
+
+      .map-floor {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.35rem;
+        padding: 0.55rem;
+        border: 1px solid #596677;
+        border-radius: 0.3rem;
+        background: #263342;
+      }
+
+      .map-floor[aria-current] {
+        border-color: #f4bd69;
+        color: #f4bd69;
       }
 
       .card-collection[hidden],
@@ -904,7 +1046,8 @@
 
       .card-collection {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+        grid-template-columns: repeat(auto-fit, min(100%, var(--card-width)));
+        justify-content: center;
         gap: 0.5rem;
         margin-bottom: 0.75rem;
       }
@@ -926,7 +1069,11 @@
 
       @media (max-width: 36rem) {
         .combat-controls {
-          top: 3.65rem;
+          top: 5.4rem;
+        }
+
+        #floor-number {
+          top: 3.85rem;
         }
       }
 
@@ -939,16 +1086,21 @@
       }
 
       .hand {
-        --card-height: min(12rem, 40dvh);
+        --card-height: min(14rem, 74dvh);
+        box-sizing: border-box;
         position: fixed;
         inset: auto 0 0;
         z-index: 3;
         display: grid;
         grid-auto-flow: column;
-        grid-auto-columns: minmax(0, 1fr);
+        grid-auto-columns: var(--card-width);
         gap: clamp(0.2rem, 1vw, 0.75rem);
-        width: min(calc(100% - 1rem), 42rem);
+        width: max-content;
+        max-width: calc(100% - 1rem);
         margin-inline: auto;
+        padding: calc(var(--card-height) * 2 / 3 + 0.3rem) 0.2rem 0;
+        overflow-x: hidden;
+        overflow-y: hidden;
         pointer-events: none;
       }
 
@@ -958,6 +1110,13 @@
         pointer-events: auto;
       }
 
+      @media (hover: none) {
+        .hand {
+          overflow-x: auto;
+          scrollbar-width: none;
+        }
+      }
+
       .hand-card {
         box-sizing: border-box;
         position: absolute;
@@ -965,9 +1124,12 @@
         display: grid;
         grid-template-rows: 1fr minmax(0, 1.55fr) 0.45fr;
         height: var(--card-height);
-        padding: 0 0.15rem;
+        padding: 0 0.4rem;
         border-color: #8a785e;
         pointer-events: auto;
+        touch-action: pan-x;
+        user-select: none;
+        -webkit-touch-callout: none;
         transition: transform 180ms ease-out;
       }
 
@@ -983,25 +1145,42 @@
         opacity: 0;
         font-size: clamp(0.625rem, 1.8vw, 0.875rem);
         font-weight: 400;
+        line-height: 1.25;
+        overflow-wrap: anywhere;
       }
 
       .card-type {
         align-self: center;
         color: #d4deeb;
         font-size: clamp(0.59rem, 1.55vw, 0.8rem);
+        overflow-wrap: anywhere;
       }
 
-      .hand-slot:hover .hand-card,
       .hand-card:focus-visible,
       .hand-card[data-preview] {
         transform: translateY(-66.667%);
       }
 
-      .hand-slot:hover .card-effect,
+      .hand-card .card-type {
+        opacity: 0;
+      }
+
       .hand-card:focus-visible .card-effect,
+      .hand-card:focus-visible .card-type,
       .hand-card[data-preview] .card-effect,
+      .hand-card[data-preview] .card-type,
       .deck-card:is(:hover, :focus-visible) .card-effect {
         opacity: 1;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .hand-slot:hover .hand-card {
+          transform: translateY(-66.667%);
+        }
+
+        .hand-slot:hover :is(.card-effect, .card-type) {
+          opacity: 1;
+        }
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -1042,7 +1221,8 @@
         grid-column: 3;
       }
 
-      .skip-to-boss {
+      .skip-to-boss,
+      .test-shops {
         margin-top: 1rem;
       }
 
@@ -1097,6 +1277,25 @@
           <div class="tower-floor"><span class="tower-window"></span></div>
           <div class="tower-floor"><span class="tower-window"></span></div>
           <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
+          <div class="tower-floor"><span class="tower-window"></span></div>
           <div class="tower-floor">
             <div class="tower-doorway"><div class="tower-door"></div></div>
           </div>
@@ -1110,6 +1309,7 @@
         <button type="button">How to Play</button>
       </div>
       <button class="skip-to-boss" type="button">Skip to Boss</button>
+      <button class="test-shops" type="button">Test Shops</button>
     </main>
     <div class="castle-interior" role="img" aria-label="A dim stone castle corridor lit by torches" hidden>
       <div class="castle-arch">
@@ -1119,39 +1319,79 @@
     <section class="combat" aria-label="First encounter" tabindex="-1" hidden>
       <p id="combat-status" class="visually-hidden" role="status"></p>
       <div class="resource-bar">
-        <div class="gold-total" role="status">
-          <span class="gold-coin" aria-hidden="true"></span>
-          <span class="visually-hidden">Gold</span>
-          <span id="gold-amount">0</span>
+        <div class="resource-items">
+          <div class="gold-total" role="status">
+            <span class="gold-coin" aria-hidden="true"></span>
+            <span class="visually-hidden">Gold</span>
+            <span id="gold-amount">0</span>
+          </div>
+          <div class="inventory" role="group" aria-label="Items"></div>
         </div>
-        <div class="inventory" role="group" aria-label="Items"></div>
+        <div class="inventory armory-inventory" role="group" aria-label="Permanent Upgrades"></div>
       </div>
       <p id="floor-number">Floor 1</p>
       <div class="combat-controls">
-        <button type="button" id="reset-combat">Reset Encounter</button>
-        <button type="button" id="test-supplies">Test Supplies</button>
+        <button type="button" id="open-tower-map">Tower Map</button>
+        <button type="button" id="skip-floor">Skip Floor</button>
+        <button type="button" id="exit-shop-test" hidden>Return To Title</button>
         <button type="button" id="end-turn" hidden>End Turn</button>
         <button type="button" id="cancel-targeting" hidden>Cancel Targeting</button>
       </div>
+      <dialog id="tower-map" aria-labelledby="tower-map-heading">
+        <h2 id="tower-map-heading">Tower Map</h2>
+        <ol id="tower-map-floors" class="map-floors" aria-label="Floors from top to bottom" reversed start="30" tabindex="0"></ol>
+        <form method="dialog"><button type="submit">Close Map</button></form>
+      </dialog>
       <button type="button" id="next-floor" hidden>Next Floor</button>
       <section class="shop" aria-labelledby="shop-heading" hidden>
         <h2 id="shop-heading">Floor 3 Shop</h2>
         <div class="shop-items"></div>
+        <div class="shop-items shop-service" id="quill-service" hidden></div>
         <p id="shop-status" role="status"></p>
+        <button id="reroll-shops" type="button" hidden>Reroll Shops</button>
         <button id="close-shop" type="button">Close Shop</button>
       </section>
-      <dialog id="upgrade-picker" aria-label="Card upgrader">
-        <h2>Card Upgrader</h2>
+      <dialog id="upgrade-picker" aria-labelledby="deck-picker-heading">
+        <h2 id="deck-picker-heading">Card Upgrader</h2>
         <p id="upgrade-status" role="status"></p>
         <div class="card-collection" id="upgrade-deck" role="group" aria-label="Your deck"></div>
         <div id="modifier-options" role="group" aria-label="Modifier options" hidden></div>
         <button type="button" id="cancel-upgrade">Cancel</button>
       </dialog>
       <div class="floor-scene" id="floor-scene" hidden>
-        <button class="scene-action" id="floor-doorway" type="button"><span class="scene-label">Continue Onward</span></button>
-        <button class="scene-action" id="shop-wagon" type="button"><span class="wagon-shape" aria-hidden="true"></span><span class="scene-label">Spend Gold</span></button>
-        <button class="scene-action" id="rest" type="button"><span class="bench-shape" aria-hidden="true"></span><span class="scene-label">Rest</span></button>
-        <button class="scene-action" id="focus" type="button"><span class="focus-player" aria-hidden="true"></span><span class="scene-label">Focus</span></button>
+        <button class="scene-action" id="floor-doorway" type="button">
+          <span class="scene-label">Continue Onward</span>
+          <span class="scene-description">Progress to the next floor</span>
+        </button>
+        <button class="scene-action wagon-action" id="armory-wagon" type="button">
+          <span class="wagon-shape" aria-hidden="true"></span>
+          <span class="wagon-display" aria-hidden="true">
+            <span class="item-icon item-icon-armor" style="--item-color: #9ab1c8"></span>
+            <span class="item-icon item-icon-weapon" style="--item-color: #c8d4df"></span>
+          </span>
+          <span class="scene-label">The Armory</span>
+          <span class="scene-description">Spend Coins to buy Permanent Upgrades</span>
+        </button>
+        <button class="scene-action wagon-action" id="shop-wagon" type="button">
+          <span class="wagon-shape" aria-hidden="true"></span>
+          <span class="wagon-display" aria-hidden="true">
+            <span class="item-icon item-icon-health" style="--item-color: #78c993"></span>
+            <span class="item-icon item-icon-defense" style="--item-color: #96c9ef"></span>
+            <span class="item-icon item-icon-smoke" style="--item-color: #d3c6e0"></span>
+          </span>
+          <span class="scene-label">Spend Gold</span>
+          <span class="scene-description">Spend coins for items</span>
+        </button>
+        <button class="scene-action" id="rest" type="button">
+          <span class="bench-shape" aria-hidden="true"></span>
+          <span class="scene-label">Rest</span>
+          <span class="scene-description">Recover HP</span>
+        </button>
+        <button class="scene-action" id="focus" type="button">
+          <span class="focus-player" aria-hidden="true"></span>
+          <span class="scene-label">Focus</span>
+          <span class="scene-description">Upgrade an unmodified card</span>
+        </button>
       </div>
       <div class="battlefield">
         <div class="fighter fighter-player">
@@ -1190,6 +1430,7 @@
     <script>
       const startButton = document.querySelector('.start');
       const skipToBossButton = document.querySelector('.skip-to-boss');
+      const testShopsButton = document.querySelector('.test-shops');
       const startScreen = document.querySelector('main');
       const towerView = document.querySelector('.tower-view');
       const door = document.querySelector('.tower-door');
@@ -1215,6 +1456,13 @@
         startScreen.hidden = true;
         run.floor = bossFloor;
         revealCastle();
+      });
+
+      testShopsButton.addEventListener('click', () => {
+        startScreen.hidden = true;
+        prepareShopTest();
+        revealCastle();
+        openShop('items');
       });
 
       startButton.addEventListener('click', () => {
