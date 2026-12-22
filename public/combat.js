@@ -110,13 +110,14 @@ const enemyActions = {
 const enemyFollowUpActions = ['attack', 'shield', 'heal'];
 const enemyActionOptions = [...enemyFollowUpActions, 'discard'];
 const baseEnemy = {
-  maxHealth,
+  maxHealth: 50,
   attack: enemyAttackDamage,
   shieldGain: enemyShieldGain,
   heal: enemyHealAmount
 };
 const enemyScalingInterval = 6;
 const enemyScalingMultiplier = 1.2;
+const enemyHealthPerTier = 15;
 const bossStats = {
   maxHealth: 750,
   attack: 30,
@@ -297,9 +298,12 @@ function createEnemies() {
 function enemyStatsForFloor(floor) {
   const tiers = Math.floor(floor / enemyScalingInterval);
   const multiplier = enemyScalingMultiplier ** tiers;
-  return Object.fromEntries(Object.entries(baseEnemy).map(([stat, value]) =>
-    [stat, Math.round(value * multiplier)]
-  ));
+  return {
+    maxHealth: baseEnemy.maxHealth + tiers * enemyHealthPerTier,
+    attack: Math.round(baseEnemy.attack * multiplier),
+    shieldGain: Math.round(baseEnemy.shieldGain * multiplier),
+    heal: Math.round(baseEnemy.heal * multiplier)
+  };
 }
 
 function createEnemy(name, stats, kind = 'normal', savedEnemy) {
