@@ -1293,6 +1293,11 @@ function bindCardTouchPreview(button) {
     holdTimer = undefined;
   }
 
+  function showPreview() {
+    hand.querySelector('[data-preview]')?.removeAttribute('data-preview');
+    button.setAttribute('data-preview', '');
+  }
+
   button.addEventListener('pointerdown', event => {
     stopHold();
     revealedOnThisPress = false;
@@ -1301,8 +1306,7 @@ function bindCardTouchPreview(button) {
 
     holdTimer = setTimeout(() => {
       if (!button.isConnected || button.disabled) return;
-      hand.querySelector('[data-preview]')?.removeAttribute('data-preview');
-      button.setAttribute('data-preview', '');
+      showPreview();
       revealedOnThisPress = true;
     }, cardPreviewHoldDuration);
   });
@@ -1321,7 +1325,10 @@ function bindCardTouchPreview(button) {
 
   return event => {
     const touchClick = event.pointerType === 'touch' || (touchStart && event.detail !== 0);
-    return !touchClick || (button.hasAttribute('data-preview') && !revealedOnThisPress);
+    if (!touchClick) return true;
+    if (button.hasAttribute('data-preview')) return !revealedOnThisPress;
+    showPreview();
+    return false;
   };
 }
 
