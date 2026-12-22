@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>RPS: Boulder's Tower</title>
+    <title>RPS: Tower of ROCK</title>
     <style>
       body {
         text-transform: capitalize;
@@ -335,6 +335,11 @@
       .fighter-player .fighter-model {
         width: clamp(1.5rem, 5vw, 3.5rem);
         border-radius: 50%;
+        transition: opacity 1.2s ease-out;
+      }
+
+      .fighter-player.defeated .fighter-model {
+        opacity: 0;
       }
 
       .fighter-hud {
@@ -501,6 +506,22 @@
       #end-turn {
         background: #f4bd69;
         color: #21180e;
+      }
+
+      .hand-control {
+        position: fixed;
+        bottom: 0.4rem;
+        z-index: 4;
+        width: 4.55rem;
+        padding-inline: 0.15rem;
+      }
+
+      #view-deck {
+        left: 0.35rem;
+      }
+
+      #end-turn {
+        right: 0.35rem;
       }
 
       .resource-bar {
@@ -703,6 +724,16 @@
         margin: 0;
         font-weight: 700;
         transform: translateX(-50%);
+        white-space: nowrap;
+      }
+
+      #player-progress {
+        position: absolute;
+        inset: 2.8rem auto auto 50%;
+        margin: 0;
+        transform: translateX(-50%);
+        color: #f4bd69;
+        font-size: 0.8rem;
         white-space: nowrap;
       }
 
@@ -976,6 +1007,10 @@
         clip-path: polygon(6% 94%, 31% 54%, 34% 31%, 57% 10%, 96% 0, 91% 32%, 73% 53%, 48% 58%, 12% 100%);
       }
 
+      .item-icon-super {
+        clip-path: polygon(50% 0, 63% 33%, 100% 50%, 63% 65%, 50% 100%, 37% 65%, 0 50%, 37% 33%);
+      }
+
       .item-count {
         position: absolute;
         right: 0.12rem;
@@ -995,6 +1030,8 @@
       }
 
       #upgrade-picker,
+      .information-dialog,
+      #deck-viewer,
       #tower-map {
         box-sizing: border-box;
         width: min(calc(100% - 2rem), 48rem);
@@ -1006,12 +1043,35 @@
       }
 
       #upgrade-picker::backdrop,
+      .information-dialog::backdrop,
+      #deck-viewer::backdrop,
       #tower-map::backdrop {
         background: #080d15b3;
       }
 
       #tower-map {
         width: min(calc(100% - 2rem), 28rem);
+      }
+
+      .information-dialog {
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+
+      .information-dialog form {
+        margin-top: 0.75rem;
+      }
+
+      #leaderboard-entries li {
+        margin-block: 0.65rem;
+      }
+
+      #leaderboard-offer {
+        position: absolute;
+        top: 65%;
+        left: 50%;
+        z-index: 4;
+        transform: translateX(-50%);
       }
 
       .map-floors {
@@ -1067,6 +1127,152 @@
         text-align: center;
       }
 
+      #card-reward {
+        position: absolute;
+        inset: 50% auto auto 50%;
+        z-index: 4;
+        width: min(19rem, calc(100% - 2rem));
+        padding: 0.75rem;
+        border: 1px solid #8a785e;
+        border-radius: 0.5rem;
+        background: #151b24;
+        transform: translate(-50%, -50%);
+      }
+
+      #treasure-area {
+        position: absolute;
+        bottom: var(--floor-height);
+        right: clamp(1rem, 12vw, 10rem);
+        z-index: 2;
+        width: clamp(4.5rem, 15vw, 7.5rem);
+      }
+
+      #treasure-summary {
+        position: absolute;
+        bottom: calc(100% + 0.4rem);
+        left: 50%;
+        width: min(12rem, 38vw);
+        margin: 0;
+        color: #f4bd69;
+        font-size: clamp(0.7rem, 2vw, 1rem);
+        font-weight: 700;
+        text-shadow: 0 1px 4px #080d15;
+        transform: translateX(-50%);
+      }
+
+      #treasure-chest {
+        position: relative;
+        width: 100%;
+        height: clamp(3rem, 10vw, 5rem);
+        padding: 0;
+        border: 0;
+        background: transparent;
+      }
+
+      #run-outcome {
+        position: absolute;
+        inset: 50% 1rem auto;
+        z-index: 3;
+        width: min(calc(100% - 2rem), 48rem);
+        margin: 0 auto;
+        transform: translateY(-50%);
+        font-size: clamp(1.35rem, 4.5vw, 2.65rem);
+        font-weight: 700;
+        line-height: 1.2;
+        text-transform: none;
+        text-shadow: 0 2px 6px #080d15;
+        pointer-events: none;
+      }
+
+      #run-outcome[data-result="victory"] {
+        color: #82e59b;
+      }
+
+      #run-outcome[data-result="defeat"] {
+        color: #ff7979;
+      }
+
+      .combat:has(#card-reward:not([hidden])) #run-outcome {
+        visibility: hidden;
+      }
+
+      .chest-base,
+      .chest-lid {
+        position: absolute;
+        inset-inline: 0;
+        box-sizing: border-box;
+        border: 0.2rem solid #aa7737;
+        background: #674535;
+      }
+
+      .chest-base {
+        inset-block: 38% 0;
+        border-radius: 0.2rem;
+      }
+
+      .chest-lid {
+        inset-block: 0 56%;
+        border-radius: 0.7rem 0.7rem 0 0;
+        transform-origin: center bottom;
+        transition: transform 250ms ease-out;
+      }
+
+      .chest-lock {
+        position: absolute;
+        inset: 28% 39% auto;
+        height: 28%;
+        border-radius: 0.2rem;
+        background: #f4bd69;
+        transition: opacity 250ms ease-out;
+      }
+
+      #treasure-chest:enabled:is(:hover, :focus-visible) {
+        filter: brightness(1.35) drop-shadow(0 0 0.7rem #f4bd69);
+      }
+
+      #treasure-chest[data-opened] {
+        opacity: 1;
+      }
+
+      #treasure-chest[data-opened] .chest-lid {
+        transform: rotateX(-115deg);
+      }
+
+      #treasure-chest[data-opened] .chest-lock {
+        opacity: 0;
+      }
+
+      #card-reward h2 {
+        margin-block: 0 0.5rem;
+        font-size: 1.05rem;
+      }
+
+      #reward-card-preview {
+        box-sizing: border-box;
+        width: min(100%, var(--card-width));
+        margin-inline: auto;
+        padding: 0.65rem;
+        border: 1px solid #8a785e;
+        border-radius: 0.45rem;
+        background: #283343;
+      }
+
+      #reward-card-preview .card-effect {
+        opacity: 1;
+      }
+
+      .reward-actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.65rem;
+        margin-top: 0.65rem;
+      }
+
+      #deck-viewer button[aria-pressed="true"] {
+        border-color: #f4bd69;
+        color: #f4bd69;
+      }
+
       @media (max-width: 36rem) {
         .combat-controls {
           top: 5.4rem;
@@ -1093,6 +1299,15 @@
         #floor-number {
           top: 3.85rem;
         }
+
+        #player-progress {
+          top: 5.15rem;
+        }
+
+        .hand-control {
+          width: 3.35rem;
+          font-size: 0.8rem;
+        }
       }
 
       .visually-hidden {
@@ -1114,7 +1329,7 @@
         grid-auto-columns: var(--card-width);
         gap: clamp(0.2rem, 1vw, 0.75rem);
         width: max-content;
-        max-width: calc(100% - 1rem);
+        max-width: calc(100% - 10rem);
         margin-inline: auto;
         padding: calc(var(--card-height) * 2 / 3 + 0.3rem) 0.2rem 0;
         overflow-x: hidden;
@@ -1132,6 +1347,12 @@
         .hand {
           overflow-x: auto;
           scrollbar-width: none;
+        }
+      }
+
+      @media (max-width: 36rem) {
+        .hand {
+          max-width: calc(100% - 7.5rem);
         }
       }
 
@@ -1174,6 +1395,7 @@
         overflow-wrap: anywhere;
       }
 
+      .hand-slot[data-mouse-preview] .hand-card,
       .hand-card:focus-visible,
       .hand-card[data-preview] {
         transform: translateY(-66.667%);
@@ -1183,26 +1405,21 @@
         opacity: 0;
       }
 
+      .hand-slot[data-mouse-preview] :is(.card-effect, .card-type),
       .hand-card:focus-visible .card-effect,
       .hand-card:focus-visible .card-type,
       .hand-card[data-preview] .card-effect,
       .hand-card[data-preview] .card-type,
+      #viewed-cards .card-effect,
       .deck-card:is(:hover, :focus-visible) .card-effect {
         opacity: 1;
       }
 
-      @media (hover: hover) and (pointer: fine) {
-        .hand-slot:hover .hand-card {
-          transform: translateY(-66.667%);
-        }
-
-        .hand-slot:hover :is(.card-effect, .card-type) {
-          opacity: 1;
-        }
-      }
-
       @media (prefers-reduced-motion: reduce) {
         .hand-card,
+        .chest-lid,
+        .chest-lock,
+        .fighter-player .fighter-model,
         .fighter-enemy .fighter-model {
           transition: none;
         }
@@ -1235,11 +1452,18 @@
         margin: 2.5rem auto 0;
       }
 
-      .menu button:last-child {
+      .menu .how-to-play {
         grid-column: 3;
+        grid-row: 1;
       }
 
       .resume-game {
+        grid-column: 1;
+        grid-row: 2;
+        margin-top: 1rem;
+      }
+
+      main > [data-open-leaderboard] {
         margin-top: 1rem;
       }
 
@@ -1295,13 +1519,13 @@
         background: #38465b;
       }
 
-      button.start {
+      button:is(.start, .resume-game) {
         border-color: #f4bd69;
         background: #f4bd69;
         color: #21180e;
       }
 
-      button.start:hover {
+      button:is(.start, .resume-game):hover {
         background: #ffd28b;
       }
 
@@ -1355,12 +1579,14 @@
       </div>
     </div>
     <main>
-      <h1>RPS: Boulder's Tower</h1>
+      <h1>RPS: Tower of ROCK</h1>
       <div class="menu">
         <button class="start" type="button">Start</button>
-        <button type="button">How to Play</button>
+        <button class="how-to-play" type="button">How to Play</button>
+        <button class="resume-game" type="button" hidden>Resume</button>
       </div>
-      <button class="resume-game" type="button" hidden>Resume</button>
+      <button type="button" data-open-leaderboard>Leaderboard</button>
+      <p id="start-status" role="status" hidden></p>
     </main>
     <div class="castle-interior" role="img" aria-label="A dim stone castle corridor lit by torches" hidden>
       <div class="castle-arch">
@@ -1369,6 +1595,8 @@
     </div>
     <section class="combat" aria-label="First encounter" tabindex="-1" hidden>
       <p id="combat-status" class="visually-hidden" role="status"></p>
+      <p id="run-outcome" role="status" hidden></p>
+      <button id="leaderboard-offer" type="button" hidden>Post Your Clear</button>
       <div class="resource-bar">
         <div class="resource-items">
           <div class="gold-total" role="status">
@@ -1381,13 +1609,38 @@
         <div class="inventory armory-inventory" role="group" aria-label="Permanent Upgrades"></div>
       </div>
       <p id="floor-number">Floor 1</p>
+      <p id="player-progress" role="status">Level 0 · 0/50 XP</p>
       <div class="combat-controls">
         <button type="button" id="pause-game">Pause</button>
-        <button type="button" id="open-tower-map">Tower Map</button>
         <button type="button" id="skip-floor">Skip Floor</button>
-        <button type="button" id="end-turn" hidden>End Turn</button>
         <button type="button" id="cancel-targeting" hidden>Cancel Targeting</button>
       </div>
+      <button class="hand-control" type="button" id="view-deck" hidden>Deck</button>
+      <button class="hand-control" type="button" id="end-turn" hidden>End Turn</button>
+      <dialog id="deck-viewer" aria-labelledby="deck-view-heading">
+        <h2 id="deck-view-heading">View Deck</h2>
+        <button id="show-draw-pile" type="button">Remaining Cards</button>
+        <button id="show-used-cards" type="button">Used This Turn</button>
+        <p id="deck-view-status" role="status"></p>
+        <div class="card-collection" id="viewed-cards"></div>
+        <form method="dialog"><button type="submit">Close</button></form>
+      </dialog>
+      <div id="treasure-area" hidden>
+        <p id="treasure-summary" role="status" hidden></p>
+        <button id="treasure-chest" type="button" aria-label="Open treasure chest">
+          <span class="chest-base" aria-hidden="true"></span>
+          <span class="chest-lid" aria-hidden="true"></span>
+          <span class="chest-lock" aria-hidden="true"></span>
+        </button>
+      </div>
+      <section id="card-reward" aria-labelledby="card-reward-heading" hidden>
+        <h2 id="card-reward-heading">Add This Card To Your Deck?</h2>
+        <article class="deck-card" id="reward-card-preview"></article>
+        <div class="reward-actions">
+          <button type="button" id="accept-card-reward">Yes</button>
+          <button type="button" id="decline-card-reward">No</button>
+        </div>
+      </section>
       <dialog id="tower-map" aria-labelledby="tower-map-heading">
         <h2 id="tower-map-heading">Tower Map</h2>
         <ol id="tower-map-floors" class="map-floors" aria-label="Floors from top to bottom" reversed start="30" tabindex="0"></ol>
@@ -1397,6 +1650,9 @@
         <h2 id="pause-heading">Game Pasued</h2>
         <form class="pause-actions" method="dialog">
           <button type="submit">Unpause</button>
+          <button id="open-tower-map" type="button">Tower Map</button>
+          <button type="button" data-open-guide>How to Play</button>
+          <button type="button" data-open-leaderboard>Leaderboard</button>
           <button id="save-and-leave" type="button">Save and Leave</button>
           <p id="save-status" role="status"></p>
         </form>
@@ -1483,8 +1739,40 @@
       </template>
       <div class="hand" role="group" aria-label="Player hand"></div>
     </section>
+    <dialog id="game-guide" class="information-dialog" aria-labelledby="guide-heading">
+      <h2 id="guide-heading">How to Play</h2>
+      <p>Climb 30 floors, improve your deck, and defeat the final boss before your HP reaches zero.</p>
+      <ul>
+        <li>Rock deals the most direct damage.</li>
+        <li>Paper grants shield and can gain healing or other defensive effects.</li>
+        <li>Scissors deals extra damage to enemy shields.</li>
+      </ul>
+      <p>Hover or focus a card to see its effects. On touch screens, hold for one second, then tap the raised card to play it.</p>
+      <p>Play cards or end your turn to trigger enemy actions. Watch the countdown beneath each enemy’s action icon.</p>
+      <p>Open victory chests for gold and loot. Shops sell items and upgrades. At rest floors, heal or use Focus to modify a card.</p>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </dialog>
+    <dialog id="leaderboard" class="information-dialog" aria-labelledby="leaderboard-heading">
+      <h2 id="leaderboard-heading">Leaderboard</h2>
+      <p id="leaderboard-status" role="status"></p>
+      <ol id="leaderboard-entries"></ol>
+      <button id="more-leaderboard" type="button" hidden>Load More</button>
+      <form method="dialog"><button type="submit">Close</button></form>
+    </dialog>
+    <dialog id="submit-clear" class="information-dialog" aria-labelledby="submit-clear-heading">
+      <h2 id="submit-clear-heading">Post Your Clear</h2>
+      <p>Your nickname and final deck will appear on the public leaderboard.</p>
+      <form id="clear-form" novalidate>
+        <label for="clear-nickname">Nickname</label>
+        <input id="clear-nickname" name="nickname" autocomplete="nickname" maxlength="24" required>
+        <button type="submit">Submit</button>
+      </form>
+      <p id="clear-status" role="status"></p>
+      <form method="dialog"><button type="submit">Cancel</button></form>
+    </dialog>
     <div class="blackout" aria-hidden="true"></div>
     <script src="/combat.js"></script>
+    <script src="/leaderboard.js"></script>
     <script>
       const startButton = document.querySelector('.start');
       const resumeButton = document.querySelector('.resume-game');
@@ -1518,6 +1806,16 @@
       });
 
       startButton.addEventListener('click', () => {
+        try {
+          localStorage.removeItem(saveKey);
+        } catch {
+          if (savedRun) {
+            const status = document.querySelector('#start-status');
+            status.textContent = 'Could not delete the previous save. You can still resume it.';
+            status.hidden = false;
+            return;
+          }
+        }
         startScreen.hidden = true;
         towerView.focus({ preventScroll: true });
 

@@ -43,8 +43,13 @@ const enemyResponseDelay = 450;
 const enemyFadeDuration = 1200;
 const bossHealDelay = 1000;
 const bossHealAnimationDuration = 1200;
-const goldPerEnemy = 70;
-const goldTierBoost = 1.05;
+const goldPerEnemy = 30;
+const experiencePerEnemy = 10;
+const levelThresholds = [50, 100, 200, 350, 500];
+const healthPerLevel = 20;
+const cardBonusPerLevel = 5;
+const goldPerLevel = 10;
+const superRockGrowth = 5;
 const maxHealth = 100;
 const healthPotionHealing = 20;
 const buffPotionDamage = 10;
@@ -70,13 +75,22 @@ const shopItems = [
   { id: 'defense', slot: 1, name: 'Blue Defense Potion', cost: 30, description: `Gain ${defensePotionShield} shield`, color: '#96c9ef' },
   { id: 'upgrade', slot: 2, name: 'Card Upgrader', cost: 50, description: 'Add a type-specific modifier to one card', color: '#f4bd69' },
   { id: 'smoke', slot: 2, name: 'Smoke Bomb', cost: 50, description: 'Skip one combat floor', color: '#d3c6e0' },
-  { id: 'boulder', slot: 3, name: 'Boulder', cost: 100, description: 'Instantly defeat one target enemy', color: '#9ba4b1' },
+  { id: 'boulder', slot: 3, name: 'Boulder', cost: 100, description: 'Instantly defeat one target enemy. The boss is immune', color: '#9ba4b1' },
   { id: 'blank', slot: 3, name: 'Blank Card', cost: 100, description: 'Duplicate one card in your deck', color: '#e7ddca' },
   { id: 'rusty', slot: 3, name: 'Rusty Scissors', cost: 100, description: 'Destroy one card in your deck', color: '#c48d6e' }
 ];
 const quillAndInk = { id: 'quill', name: 'Quill And Ink', description: 'Replace a card’s modifier with a different one', color: '#bcc4e6' };
 const quillBaseCost = 50;
 const quillCostIncrease = 25;
+const superBooster = { id: 'super', name: 'Super Booster', description: 'Choose a regular modifier and add a type-specific super effect', color: '#e6b7ff' };
+const inventoryItems = [...shopItems, superBooster];
+const combatItems = new Set(['health', 'buff', 'defense', 'smoke', 'boulder']);
+const outsideCombatItems = new Set(['upgrade', 'blank', 'rusty']);
+const superDescriptions = {
+  rock: 'Gains 5 permanent damage each time this card is played',
+  paper: 'Damage dealt to enemy HP heals you for the rest of this turn',
+  scissors: 'This card deals double damage to shields'
+};
 const armoryUpgrades = [
   { id: 'armor', name: 'Chestplate', bonus: 5, description: 'Passively block 5 damage from every attack', color: '#9ab1c8' },
   { id: 'fist', name: 'Bronze Fist', bonus: 5, description: 'Damage-dealing cards deal 5 extra damage', color: '#cb925c' },
@@ -93,39 +107,33 @@ const enemyActions = {
   guardBoss: { icon: '🛡️', label: 'Shield the boss' },
   guardCooldown: { icon: '', label: 'On Cooldown' }
 };
-const enemyActionOptions = ['attack', 'shield', 'heal', 'discard'];
+const enemyFollowUpActions = ['attack', 'shield', 'heal'];
+const enemyActionOptions = [...enemyFollowUpActions, 'discard'];
 const baseEnemy = {
   maxHealth,
   attack: enemyAttackDamage,
   shieldGain: enemyShieldGain,
   heal: enemyHealAmount
 };
-const strongerEnemy = {
-  maxHealth: Math.round(baseEnemy.maxHealth * 1.25),
-  attack: Math.round(baseEnemy.attack * 1.10),
-  shieldGain: Math.round(baseEnemy.shieldGain * 1.05),
-  heal: Math.round(baseEnemy.heal * 1.05)
-};
-const advancedEnemy = {
-  maxHealth: Math.round(strongerEnemy.maxHealth * 1.10),
-  attack: Math.round(strongerEnemy.attack * 1.10),
-  shieldGain: Math.round(strongerEnemy.shieldGain * 1.10),
-  heal: Math.round(strongerEnemy.heal * 1.10)
-};
+const enemyScalingInterval = 6;
+const enemyScalingMultiplier = 1.2;
 const bossStats = {
-  maxHealth: 250,
-  attack: 20,
+  maxHealth: 750,
+  attack: 30,
+  guardedAttack: 25,
+  unguardedAttackMultiplier: 2,
   shieldGain: 50,
   healThreshold: 50,
   empoweredDamage: 30,
   empowerCooldown: 3,
   summonCount: 2
 };
-const bossGuardStats = { maxHealth: 25, shieldGain: 50 };
+const bossGuardStats = { maxHealth: 50, shieldGain: 50 };
 const startingState = {
   playerHealth: maxHealth,
   playerShield: 0,
   shieldPersists: false,
+  healOnDamage: false,
   enemyShieldPenalty: 0,
   rockDamageBonus: 0,
   turn: 1
@@ -135,13 +143,16 @@ const state = {};
 const routeSeed = Math.floor(Math.random() * 0x100000000);
 const saveKey = 'boulders-tower-save-v1';
 const run = {
+  id: globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
   seed: routeSeed,
   floor: 1,
   floorPlan: createFloorPlan(routeSeed),
-  gold: 0,
+  gold: 50,
+  level: 0,
+  experience: 0,
   floorEntryHealth: maxHealth,
   deck: cardTypes.flatMap(card => Array.from({ length: copiesPerCard }, () => ({ ...card, modifiers: [] }))),
-  inventory: { health: 1, buff: 1, defense: 1, upgrade: 1, smoke: 1, boulder: 0, blank: 0, rusty: 0 },
+  inventory: { health: 0, buff: 0, defense: 0, upgrade: 0, smoke: 0, boulder: 0, blank: 0, rusty: 0, super: 0 },
   armoryItems: [],
   buffTurns: 0
 };
@@ -162,6 +173,9 @@ const nextFloorButton = document.querySelector('#next-floor');
 const playerHpBar = document.querySelector('#player-hp');
 const playerShieldBadge = document.querySelector('#player-shield');
 const combatStatus = document.querySelector('#combat-status');
+const runOutcome = document.querySelector('#run-outcome');
+const leaderboardOffer = document.querySelector('#leaderboard-offer');
+const playerFighter = document.querySelector('.fighter-player');
 const hand = document.querySelector('.hand');
 let dismissingCardPreview = false;
 let handPanFrame;
@@ -175,6 +189,18 @@ const towerMapButton = document.querySelector('#open-tower-map');
 const towerMap = document.querySelector('#tower-map');
 const towerMapFloors = document.querySelector('#tower-map-floors');
 const endTurnButton = document.querySelector('#end-turn');
+const viewDeckButton = document.querySelector('#view-deck');
+const deckViewer = document.querySelector('#deck-viewer');
+const viewedCards = document.querySelector('#viewed-cards');
+const deckViewStatus = document.querySelector('#deck-view-status');
+const showDrawPileButton = document.querySelector('#show-draw-pile');
+const showUsedCardsButton = document.querySelector('#show-used-cards');
+const progressStatus = document.querySelector('#player-progress');
+const rewardPanel = document.querySelector('#card-reward');
+const rewardCardPreview = document.querySelector('#reward-card-preview');
+const treasureChest = document.querySelector('#treasure-chest');
+const treasureArea = document.querySelector('#treasure-area');
+const treasureSummary = document.querySelector('#treasure-summary');
 const cancelTargetingButton = document.querySelector('#cancel-targeting');
 const inventory = document.querySelector('.inventory');
 const armoryInventory = document.querySelector('.armory-inventory');
@@ -203,33 +229,77 @@ function livingEnemies() {
 }
 
 function attackDamage(enemy) {
-  const damage = enemy.attack + (enemy.empowered ? enemy.empoweredDamage : 0);
-  const guardedBoss = enemy.kind === 'boss' && livingEnemies().some(fighter => fighter.kind === 'guard');
-  const scaledDamage = guardedBoss ? Math.round(damage / 2) : damage;
+  let baseAttack = enemy.attack;
+  if (enemy.kind === 'boss' && enemy.summoned) {
+    const hasGuard = livingEnemies().some(fighter => fighter.kind === 'guard');
+    baseAttack = hasGuard ? bossStats.guardedAttack : enemy.attack * bossStats.unguardedAttackMultiplier;
+  }
+  const damage = baseAttack + (enemy.empowered ? enemy.empoweredDamage : 0);
   const penalty = enemy.attackPenalty + (enemy.shield > 0 ? enemy.shieldedAttackPenalty : 0);
-  return Math.max(0, scaledDamage - penalty - armoryBonus('armor'));
+  return Math.max(0, damage - penalty - armoryBonus('armor'));
 }
 
 function armoryBonus(id) {
   return run.armoryItems.find(item => item.id === id)?.bonus ?? 0;
 }
 
-function healFromCane() {
-  state.playerHealth = Math.min(maxHealth, state.playerHealth + armoryBonus('cane'));
+function playerMaxHealth() {
+  return maxHealth + run.level * healthPerLevel;
 }
 
+function healPlayer(amount) {
+  const recovered = Math.min(amount, playerMaxHealth() - state.playerHealth);
+  state.playerHealth += recovered;
+  return recovered;
+}
+
+function healFromCane() {
+  healPlayer(armoryBonus('cane'));
+}
+
+function awardDefeat(enemy) {
+  if (enemy.defeatRewarded) return;
+  enemy.defeatRewarded = true;
+  if (enemy.kind === 'guard' && !livingEnemies().some(fighter => fighter.kind === 'guard')) {
+    const boss = livingEnemies().find(fighter => fighter.kind === 'boss');
+    if (boss) boss.shield = 0;
+  }
+  state.pendingGold += goldPerEnemy + run.level * goldPerLevel;
+  run.experience += experiencePerEnemy;
+  while (run.level < levelThresholds.length && run.experience >= levelThresholds[run.level]) {
+    run.level++;
+    state.playerHealth += healthPerLevel;
+    if (run.level === levelThresholds.length) run.inventory.super++;
+  }
+  updatePlayerProgress();
+}
+
+function updatePlayerProgress() {
+  goldAmount.textContent = run.gold;
+  const nextThreshold = levelThresholds[run.level];
+  progressStatus.textContent = nextThreshold
+    ? `Level ${run.level} · ${run.experience}/${nextThreshold} XP`
+    : `Level ${run.level} · ${run.experience} XP`;
+}
 function createEnemies() {
   const count = run.floorPlan[run.floor].enemies;
   enemyLine.dataset.count = run.floor === bossFloor ? bossStats.summonCount + 1 : count;
-  const stats = run.floor >= 8 ? advancedEnemy : (run.floor >= 4 ? strongerEnemy : baseEnemy);
   const enemies = Array.from({ length: count }, (_, index) => {
     if (run.floor === bossFloor) {
       return createEnemy('Boss', bossStats, 'boss');
     }
-    return createEnemy(count === 1 ? 'Enemy' : `Enemy ${index + 1}`, stats);
+    return createEnemy(count === 1 ? 'Enemy' : `Enemy ${index + 1}`, enemyStatsForFloor(run.floor));
   });
   enemyLine.replaceChildren(...enemies.map(enemy => enemy.view));
   return enemies;
+}
+
+function enemyStatsForFloor(floor) {
+  const tiers = Math.floor(floor / enemyScalingInterval);
+  const multiplier = enemyScalingMultiplier ** tiers;
+  return Object.fromEntries(Object.entries(baseEnemy).map(([stat, value]) =>
+    [stat, Math.round(value * multiplier)]
+  ));
 }
 
 function createEnemy(name, stats, kind = 'normal', savedEnemy) {
@@ -386,9 +456,8 @@ function openShop(vendor) {
 }
 
 function restPlayer() {
-  if (floorScene.hidden || currentFloorKind() !== 'rest' || state.playerHealth >= maxHealth) return;
-  const recovered = Math.min(restHealing, maxHealth - state.playerHealth);
-  state.playerHealth += recovered;
+  if (floorScene.hidden || currentFloorKind() !== 'rest' || state.playerHealth >= playerMaxHealth()) return;
+  healPlayer(restHealing);
   moveToNextFloor();
 }
 
@@ -404,7 +473,7 @@ function focusAtRestFloor() {
 function openDeckPicker(action) {
   deckPickerAction = action;
   modifierOffers.clear();
-  const headings = { quill: quillAndInk.name, blank: 'Blank Card', rusty: 'Rusty Scissors', focus: 'Focus' };
+  const headings = { quill: quillAndInk.name, blank: 'Blank Card', rusty: 'Rusty Scissors', focus: 'Focus', super: 'Super Booster' };
   document.querySelector('#deck-picker-heading').textContent = headings[action] ?? 'Card Upgrader';
   showUpgradeDeck();
   upgradePicker.showModal();
@@ -432,7 +501,8 @@ function showUpgradeDeck() {
   const prompts = {
     blank: 'Choose a card to duplicate.',
     rusty: 'Choose a card to destroy.',
-    quill: 'Choose a modified card to change.'
+    quill: 'Choose a modified card to change.',
+    super: 'Choose any card to super boost.'
   };
   upgradeStatus.textContent = prompts[deckPickerAction] ?? 'Choose a card that has not been upgraded.';
   const selectCard = ['blank', 'rusty'].includes(deckPickerAction) ? useDeckItem : showModifierOptions;
@@ -442,16 +512,17 @@ function showUpgradeDeck() {
 function showModifierOptions(deckIndex) {
   const card = run.deck[deckIndex];
   const remodifying = deckPickerAction === 'quill';
-  if (!card || (card.modifiers.length > 0) !== remodifying) return;
+  const superBoost = deckPickerAction === 'super';
+  if (!card || (!superBoost && (card.modifiers.length > 0) !== remodifying)) return;
   const available = modifiersByType[card.type]?.filter(modifier =>
-    !card.modifiers.some(current => current.id === modifier.id)
+    superBoost || !card.modifiers.some(current => current.id === modifier.id)
   );
   if (!available?.length) {
     upgradeStatus.textContent = `No modifiers are available for ${card.type} cards yet. Choose another card.`;
     return;
   }
   if (!modifierOffers.has(deckIndex)) {
-    modifierOffers.set(deckIndex, shuffle([...available]).slice(0, modifierOfferSize));
+    modifierOffers.set(deckIndex, superBoost ? available : shuffle([...available]).slice(0, modifierOfferSize));
   }
   modifierOptions.replaceChildren(...modifierOffers.get(deckIndex).map(modifier => {
     const button = document.createElement('button');
@@ -463,14 +534,17 @@ function showModifierOptions(deckIndex) {
   upgradeDeck.hidden = true;
   modifierOptions.hidden = false;
   cancelUpgrade.hidden = true;
-  upgradeStatus.textContent = `Choose a modifier for ${card.name}.`;
+  upgradeStatus.textContent = superBoost
+    ? `Choose a regular modifier for ${card.name}. Super Effect: ${superDescriptions[card.type]}.`
+    : `Choose a modifier for ${card.name}.`;
   modifierOptions.firstElementChild.focus();
 }
 
 function applyModifier(deckIndex, modifier) {
   const card = run.deck[deckIndex];
   const remodifying = deckPickerAction === 'quill';
-  if (!card || (card.modifiers.length > 0) !== remodifying ||
+  const superBoost = deckPickerAction === 'super';
+  if (!card || (!superBoost && (card.modifiers.length > 0) !== remodifying) ||
       !modifierOffers.get(deckIndex)?.includes(modifier)) return;
   if (remodifying) {
     if (!canUseQuill()) return;
@@ -480,6 +554,10 @@ function applyModifier(deckIndex, modifier) {
   } else if (deckPickerAction === 'upgrade') {
     if (!canUseItem('upgrade')) return;
     run.inventory.upgrade--;
+  } else if (superBoost) {
+    if (!canUseItem('super')) return;
+    run.inventory.super--;
+    card.superBoost = true;
   }
   card.name = card.name.replace(/^Basic /, '');
   card.modifiers = [modifier];
@@ -487,17 +565,20 @@ function applyModifier(deckIndex, modifier) {
   const message = `${card.name}: ${modifier.text}.`;
   if (deckPickerAction === 'focus') {
     moveToNextFloor();
-  } else if (currentFloorKind() === 'shop') {
+  } else if (floorScene.hidden && !shop.hidden) {
     shopStatus.textContent = message;
     if (remodifying) renderShop();
     renderInventory();
-  } else {
+  } else if (isActiveCombat()) {
     const copy = [...state.hand, ...state.drawPile, ...state.discard].find(item => item.deckIndex === deckIndex);
     if (copy) {
       copy.name = card.name;
       copy.modifiers = card.modifiers;
+      copy.superBoost = card.superBoost;
     }
     renderEncounter(message);
+  } else {
+    renderInventory();
   }
 }
 
@@ -568,16 +649,23 @@ function buyItem(item) {
 }
 
 function canUseItem(id) {
-  if (run.inventory[id] <= 0 || (id === 'smoke' && run.floor === bossFloor)) return false;
+  if (!(run.inventory[id] > 0) || floorChanging || enemyResponseTimer !== undefined ||
+      state.pendingCard || state.playerHealth === 0) return false;
+  const inCombat = isActiveCombat();
+  if (combatItems.has(id) && !inCombat) return false;
+  if (outsideCombatItems.has(id) && (inCombat || (!battlefield.hidden && !state.treasure))) return false;
+  if (id === 'smoke' && run.floor === bossFloor) return false;
+  if (id === 'boulder' && !livingEnemies().some(isBoulderTarget)) return false;
   if (id === 'upgrade' && !hasUnupgradedCards()) return false;
   if (id === 'rusty' && run.deck.length <= 1) return false;
-  if (['upgrade', 'blank', 'rusty'].includes(id) && currentFloorKind() === 'shop' &&
-      (!shop.hidden || !floorScene.hidden)) return true;
-  if (battlefield.hidden || hand.hidden || state.playerHealth === 0 || state.pendingCard ||
-      enemyResponseTimer !== undefined || livingEnemies().length === 0) return false;
-  if (id === 'health') return state.playerHealth < maxHealth;
+  if (id === 'super') return inCombat || battlefield.hidden || Boolean(state.treasure);
+  if (id === 'health') return state.playerHealth < playerMaxHealth();
   if (id === 'buff') return run.buffTurns === 0;
   return true;
+}
+
+function isActiveCombat() {
+  return !battlefield.hidden && !hand.hidden && state.enemies?.some(enemy => enemy.health > 0);
 }
 
 function capitalizeWords(text) {
@@ -614,13 +702,14 @@ function createItemIcon(item) {
 }
 
 function renderInventory() {
-  const buttons = shopItems.filter(item => run.inventory[item.id] > 0).map(item => {
+  const buttons = inventoryItems.filter(item => run.inventory[item.id] > 0).map(item => {
     const button = document.createElement('button');
     button.type = 'button';
     const count = run.inventory[item.id];
     button.dataset.item = item.id;
-    const detail = item.id === 'smoke' && run.floor === bossFloor
-      ? 'Unavailable on boss floors' : item.description;
+    const restriction = item.id === 'smoke' && run.floor === bossFloor ? 'Unavailable on boss floors'
+      : (combatItems.has(item.id) ? 'Combat only' : (outsideCombatItems.has(item.id) ? 'Outside combat only' : ''));
+    const detail = restriction ? `${item.description}. ${restriction}` : item.description;
     button.disabled = !canUseItem(item.id);
     const icon = createItemIcon(item);
     const quantity = document.createElement('span');
@@ -650,12 +739,12 @@ function renderInventory() {
 
 function useItem(id) {
   if (!canUseItem(id)) return;
-  if (['upgrade', 'blank', 'rusty'].includes(id)) {
+  if (['upgrade', 'blank', 'rusty', 'super'].includes(id)) {
     openDeckPicker(id);
     return;
   }
   if (id === 'boulder') {
-    const targets = livingEnemies();
+    const targets = livingEnemies().filter(isBoulderTarget);
     if (targets.length === 1) {
       useBoulder(targets[0]);
     } else {
@@ -672,13 +761,14 @@ function useItem(id) {
     hand.hidden = true;
     skipFloorButton.disabled = true;
     endTurnButton.hidden = true;
+    viewDeckButton.hidden = true;
     renderInventory();
     showFloorExit(`Floor ${run.floor} skipped with a smoke bomb.`);
     return;
   }
 
   if (id === 'health') {
-    state.playerHealth = Math.min(maxHealth, state.playerHealth + healthPotionHealing);
+    healPlayer(healthPotionHealing);
   } else if (id === 'buff') {
     run.buffTurns = buffPotionTurns;
   } else {
@@ -691,34 +781,19 @@ function useItem(id) {
 function useDeckItem(deckIndex) {
   const card = run.deck[deckIndex];
   if (!card || !canUseItem(deckPickerAction)) return;
-  const inBattle = !battlefield.hidden && !hand.hidden;
   const duplicate = deckPickerAction === 'blank';
   run.inventory[deckPickerAction]--;
 
   if (duplicate) {
-    const copy = { ...card, modifiers: [...card.modifiers] };
-    if (inBattle) state.drawPile.push({ ...copy, deckIndex: run.deck.length });
-    run.deck.push(copy);
+    run.deck.push({ ...card, modifiers: [...card.modifiers] });
   } else {
     run.deck.splice(deckIndex, 1);
-    if (inBattle) {
-      for (const pile of ['hand', 'drawPile', 'discard']) {
-        state[pile] = state[pile].filter(entry => entry.deckIndex !== deckIndex);
-        state[pile].forEach(entry => {
-          if (entry.deckIndex > deckIndex) entry.deckIndex--;
-        });
-      }
-    }
   }
 
   upgradePicker.close();
   const message = duplicate ? `Duplicated ${card.name}.` : `Destroyed ${card.name}.`;
-  if (inBattle) {
-    renderEncounter(message);
-  } else {
-    shopStatus.textContent = message;
-    renderInventory();
-  }
+  (shop.hidden ? combatStatus : shopStatus).textContent = message;
+  renderInventory();
 }
 
 function readSavedRun() {
@@ -760,6 +835,7 @@ function restoreRun(saved) {
   Object.assign(run, saved.run, {
     armoryItems: saved.run.armoryItems.map(id => armoryUpgrades.find(item => item.id === id)).filter(Boolean)
   });
+  run.inventory.super ??= 0;
   stockedFloor = saved.stock.floor;
   shopStock = saved.stock.items.map(id => shopItems.find(item => item.id === id)).filter(Boolean);
   armoryOffer = armoryUpgrades.find(item => item.id === saved.stock.armory);
@@ -767,7 +843,7 @@ function restoreRun(saved) {
   saved.stock.sold.forEach(id => soldItems.add(id));
   activeVendor = saved.stock.vendor;
   quillUsesOnFloor = saved.stock.quillUses;
-  goldAmount.textContent = run.gold;
+  updatePlayerProgress();
   startEncounter(saved);
 }
 
@@ -808,6 +884,12 @@ function startEncounter(saved) {
   skipFloorButton.hidden = run.floor === bossFloor;
   skipFloorButton.disabled = false;
   floorNumber.textContent = `Floor ${run.floor}`;
+  updatePlayerProgress();
+  rewardPanel.hidden = true;
+  treasureArea.hidden = true;
+  runOutcome.hidden = true;
+  leaderboardOffer.hidden = true;
+  playerFighter.classList.remove('defeated');
   nextFloorButton.hidden = true;
   const floorKind = currentFloorKind();
   const hasFight = floorKind === 'fight' || floorKind === 'boss';
@@ -816,6 +898,7 @@ function startEncounter(saved) {
   battlefield.hidden = !hasFight;
   hand.hidden = !hasFight;
   endTurnButton.hidden = !hasFight;
+  viewDeckButton.hidden = !hasFight;
   cancelTargetingButton.hidden = true;
   shop.hidden = true;
   const hasShop = floorKind === 'shop';
@@ -826,12 +909,14 @@ function startEncounter(saved) {
   armoryWagon.hidden = !hasShop;
   restButton.hidden = !hasRest;
   focusButton.hidden = !hasRest;
-  if (saved) Object.assign(state, saved.state);
+  if (saved) Object.assign(state, {
+    usedCards: [], rewardCard: null, treasure: null, pendingGold: 0, healOnDamage: false
+  }, saved.state);
   if (!hasFight) {
     if (!floorScene.hidden) {
       combatStatus.classList.add('visually-hidden');
       restButton.querySelector('.scene-description').textContent = `Recover up to ${restHealing} HP`;
-      restButton.setAttribute('aria-disabled', state.playerHealth >= maxHealth);
+      restButton.setAttribute('aria-disabled', state.playerHealth >= playerMaxHealth());
       focusButton.setAttribute('aria-disabled', !hasUnupgradedCards());
       floorDoorway.focus({ preventScroll: true });
     } else {
@@ -852,9 +937,13 @@ function startEncounter(saved) {
     battlefield.hidden = saved.room.battlefieldHidden;
     hand.hidden = saved.room.handHidden;
     endTurnButton.hidden = saved.room.endTurnHidden;
+    viewDeckButton.hidden = hand.hidden;
     renderEncounter(saved.room.message);
     skipFloorButton.disabled = saved.room.skipDisabled;
     if (saved.room.nextFloorVisible) showFloorExit(saved.room.message);
+    if (state.treasure) renderTreasureChest();
+    if (state.rewardCard) showCardReward();
+    updateLeaderboardOffer();
     return;
   }
 
@@ -863,8 +952,12 @@ function startEncounter(saved) {
     drawPile: run.deck.map((card, deckIndex) => ({ ...card, deckIndex })),
     hand: [],
     discard: [],
+    usedCards: [],
     scheduledShield: [],
     pendingCard: null,
+    rewardCard: null,
+    treasure: null,
+    pendingGold: 0,
     enemies: createEnemies()
   });
   healFromCane();
@@ -875,11 +968,18 @@ function startEncounter(saved) {
 function showFloorExit(message) {
   combatStatus.textContent = message;
   combatStatus.classList.remove('visually-hidden');
+  updateLeaderboardOffer();
   if (run.floor < bossFloor) {
     nextFloorButton.setAttribute('aria-label', `Next floor: Floor ${run.floor + 1}`);
     nextFloorButton.hidden = false;
     nextFloorButton.focus({ preventScroll: true });
   }
+}
+
+function updateLeaderboardOffer() {
+  leaderboardOffer.hidden = run.floor !== bossFloor || state.playerHealth <= 0 ||
+    livingEnemies().length !== 0 || !state.treasure?.opened || Boolean(state.rewardCard) ||
+    Boolean(run.leaderboardSubmitted);
 }
 
 function completeFloor() {
@@ -888,31 +988,113 @@ function completeFloor() {
   renderInventory();
   skipFloorButton.disabled = true;
   endTurnButton.hidden = true;
+  viewDeckButton.hidden = true;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   setTimeout(() => {
-    const reward = encounterGoldReward();
-    run.gold += reward;
-    goldAmount.textContent = run.gold;
-    const completion = run.floor === bossFloor ? 'Tower complete.' : `Floor ${run.floor} complete.`;
-    showFloorExit(reward > 0 ? `${completion} You earned ${reward} gold.` : completion);
+    state.treasure = rollTreasure();
+    renderTreasureChest();
+    renderInventory();
+    treasureChest.focus({ preventScroll: true });
     pauseButton.disabled = false;
   }, reducedMotion ? 0 : enemyFadeDuration);
 }
 
-function encounterGoldReward() {
-  if (run.floor === bossFloor) return 0;
-  const tier = run.floor >= 7 ? 2 : (run.floor >= 4 ? 1 : 0);
-  const defeated = state.enemies.filter(enemy => enemy.health === 0).length;
-  return Math.round(goldPerEnemy * goldTierBoost ** tier) * defeated;
+function rollTreasure() {
+  const treasure = { opened: false, card: null, itemId: null };
+  if (Math.random() < 0.5) {
+    const type = cardTypes[Math.floor(Math.random() * cardTypes.length)];
+    const modifiers = modifiersByType[type.type];
+    const modifier = modifiers[Math.floor(Math.random() * modifiers.length)];
+    treasure.card = { ...type, name: type.name.replace(/^Basic /, ''), modifiers: [modifier] };
+  } else {
+    const categories = ['upgrade', 'potion', 'smoke'];
+    const category = categories[Math.floor(Math.random() * categories.length)];
+    const potions = ['health', 'buff', 'defense'];
+    treasure.itemId = category === 'potion' ? potions[Math.floor(Math.random() * potions.length)] : category;
+  }
+  return treasure;
+}
+
+function renderTreasureChest() {
+  const treasure = state.treasure;
+  treasureArea.hidden = false;
+  treasureChest.disabled = treasure.opened;
+  treasureChest.toggleAttribute('data-opened', treasure.opened);
+  treasureSummary.hidden = !treasure.opened;
+  if (treasure.opened) {
+    const item = shopItems.find(entry => entry.id === treasure.itemId);
+    const lootName = treasure.card?.name ?? item?.name;
+    const gold = treasure.gold === undefined ? '' : `${treasure.gold} gold`;
+    treasureSummary.textContent = [gold, lootName].filter(Boolean).join(' · ');
+  }
+}
+
+function openTreasureChest() {
+  if (!state.treasure || state.treasure.opened) return;
+  const treasure = state.treasure;
+  treasure.opened = true;
+  const gold = state.pendingGold;
+  treasure.gold = gold;
+  run.gold += gold;
+  state.pendingGold = 0;
+  updatePlayerProgress();
+  renderTreasureChest();
+  combatStatus.textContent = '';
+
+  if (treasure.card) {
+    state.rewardCard = treasure.card;
+    showCardReward();
+    return;
+  }
+
+  const item = shopItems.find(entry => entry.id === treasure.itemId);
+  run.inventory[item.id]++;
+  renderInventory();
+  showFloorExit('');
+}
+
+function showCardReward() {
+  rewardCardPreview.replaceChildren();
+  renderCardFace(rewardCardPreview, state.rewardCard, baseCardDamage(state.rewardCard));
+  rewardPanel.hidden = false;
+  rewardPanel.querySelector('button').focus({ preventScroll: true });
+}
+
+function chooseCardReward(accept) {
+  if (!state.rewardCard) return;
+  if (accept) run.deck.push(state.rewardCard);
+  state.rewardCard = null;
+  rewardPanel.hidden = true;
+  const completion = run.floor === bossFloor ? '' : `Floor ${run.floor} complete.`;
+  showFloorExit(completion);
+}
+
+function renderDeckViewer(used) {
+  const cards = used ? state.usedCards : [...state.drawPile].sort((left, right) =>
+    handTypeOrder.indexOf(left.type) - handTypeOrder.indexOf(right.type)
+  );
+  showDrawPileButton.setAttribute('aria-pressed', !used);
+  showUsedCardsButton.setAttribute('aria-pressed', used);
+  deckViewStatus.textContent = used ? `${cards.length} cards used this turn` : `${cards.length} cards left in the draw pile`;
+  viewedCards.replaceChildren(...cards.map(card => {
+    const face = document.createElement('article');
+    face.className = 'deck-card';
+    face.tabIndex = 0;
+    renderCardFace(face, card, baseCardDamage(card));
+    return face;
+  }));
 }
 
 async function moveToNextFloor() {
   if (floorChanging || run.floor >= bossFloor) return;
   floorChanging = true;
+  treasureArea.hidden = true;
   pauseButton.disabled = true;
   skipFloorButton.disabled = true;
   nextFloorButton.hidden = true;
+  endTurnButton.hidden = true;
+  viewDeckButton.hidden = true;
   battlefield.hidden = true;
   shop.hidden = true;
   floorScene.hidden = true;
@@ -983,14 +1165,26 @@ function renderShield(badge, shield) {
 }
 
 function renderEncounter(message) {
-  renderHealthBar(playerHpBar, state.playerHealth, maxHealth);
+  renderHealthBar(playerHpBar, state.playerHealth, playerMaxHealth());
   renderShield(playerShieldBadge, state.playerShield);
   state.enemies.forEach(renderEnemy);
-  const showStatus = state.pendingCard !== null || state.enemies.some(enemy => enemy.healPending) ||
-    livingEnemies().length === 0 || state.playerHealth === 0;
-  endTurnButton.disabled = enemyResponseTimer !== undefined || showStatus;
+  const defeated = state.playerHealth === 0;
+  const victory = !defeated && run.floor === bossFloor && livingEnemies().length === 0;
+  playerFighter.classList.toggle('defeated', defeated);
+  runOutcome.hidden = !victory && !defeated;
+  runOutcome.dataset.result = defeated ? 'defeat' : 'victory';
+  if (defeated) {
+    runOutcome.textContent = 'You have Died to the Tower of ROCK. Better Luck Next Time...';
+  } else if (victory) {
+    runOutcome.textContent = 'You have Conquered the Tower of ROCK. Congratulations.';
+  }
+  const showStatus = !defeated && !victory && (state.pendingCard !== null ||
+    state.enemies.some(enemy => enemy.healPending) || livingEnemies().length === 0);
+  endTurnButton.disabled = enemyResponseTimer !== undefined || showStatus || defeated || victory;
+  viewDeckButton.disabled = enemyResponseTimer !== undefined || state.playerHealth === 0;
   pauseButton.disabled = floorChanging || enemyResponseTimer !== undefined;
-  skipFloorButton.disabled = floorChanging || enemyResponseTimer !== undefined || state.pendingCard !== null;
+  skipFloorButton.disabled = defeated || floorChanging || enemyResponseTimer !== undefined || state.pendingCard !== null ||
+    Boolean(state.rewardCard) || (state.treasure && !state.treasure.opened);
   cancelTargetingButton.hidden = state.pendingCard === null;
   combatStatus.textContent = message;
   combatStatus.classList.toggle('visually-hidden', !showStatus);
@@ -1001,13 +1195,17 @@ function renderEncounter(message) {
     return slot;
   }));
   renderInventory();
+  if (!endTurnButton.disabled && !endTurnButton.hidden && !hand.hidden && state.hand.length === 0) {
+    queueEnemyTurn(false);
+  }
 }
 
 function renderEnemy(enemy) {
   const hud = enemy.view.querySelector('.fighter-hud');
   hud.hidden = enemy.health === 0;
   enemy.view.classList.toggle('defeated', hud.hidden);
-  enemy.model.disabled = hud.hidden || state.pendingCard === null;
+  enemy.model.disabled = hud.hidden || state.pendingCard === null ||
+    (state.pendingCard.item === 'boulder' && !isBoulderTarget(enemy));
   const bar = hud.querySelector('.health-bar');
   bar.setAttribute('aria-label', `${enemy.name} health`);
   renderHealthBar(bar, enemy.health, enemy.maxHealth);
@@ -1041,7 +1239,8 @@ function modifierValue(card, id) {
 }
 
 function baseCardDamage(card) {
-  return card.damage + modifierValue(card, 'rock-damage');
+  const rockBonus = card.type === 'rock' ? run.level * cardBonusPerLevel : 0;
+  return card.damage + modifierValue(card, 'rock-damage') + rockBonus + (card.superDamage ?? 0);
 }
 
 function cardDamage(card, includeArmory = true) {
@@ -1055,15 +1254,23 @@ function cardDamage(card, includeArmory = true) {
 }
 
 function cardShieldGain(card) {
-  return card.shieldGain + modifierValue(card, 'paper-shield');
+  const paperBonus = card.type === 'paper' ? run.level * cardBonusPerLevel : 0;
+  return card.shieldGain + modifierValue(card, 'paper-shield') + paperBonus;
+}
+
+function cardShieldDamage(card) {
+  return card.shieldDamage + (card.type === 'scissors' ? run.level * cardBonusPerLevel : 0);
 }
 
 function cardDescription(card, damage) {
   const description = damage > 0 ? [`${damage} damage`] : [];
-  if (card.shieldGain > 0) description.push(`+${card.shieldGain} shield`);
-  if (card.shieldDamage > 0) description.push(`+${card.shieldDamage} vs. shields`);
+  if (cardShieldGain(card) > 0) description.push(`+${cardShieldGain(card)} shield`);
+  if (cardShieldDamage(card) > 0) description.push(`+${cardShieldDamage(card)} vs. shields`);
   if (card.targetsAll) description.push('Hits all enemies');
-  description.push(...card.modifiers.filter(modifier => modifier.id !== 'rock-damage').map(modifier => modifier.text));
+  description.push(...card.modifiers.filter(modifier =>
+    !['rock-damage', 'paper-shield'].includes(modifier.id)
+  ).map(modifier => modifier.text));
+  if (card.superBoost) description.push(`Super: ${superDescriptions[card.type]}`);
   return description.join(' · ');
 }
 
@@ -1133,6 +1340,14 @@ function dismissCardPreview(event) {
   event.stopPropagation();
 }
 
+function updateMouseCardPreview(event) {
+  if (event.pointerType !== 'mouse') return;
+  const target = event.target.closest?.('.hand-slot');
+  const related = event.relatedTarget?.closest?.('.hand-slot');
+  if (!target || target === related) return;
+  target.toggleAttribute('data-mouse-preview', event.type === 'pointerover');
+}
+
 function createCardButton(card, index) {
   const button = document.createElement('button');
   button.className = 'hand-card';
@@ -1158,6 +1373,11 @@ function createCardButton(card, index) {
 }
 
 function playCard(card, target) {
+  if (card.superBoost && card.type === 'rock') {
+    card.superDamage = (card.superDamage ?? 0) + superRockGrowth;
+    run.deck[card.deckIndex].superDamage = card.superDamage;
+  }
+  if (card.superBoost && card.type === 'paper') state.healOnDamage = true;
   state.rockDamageBonus += modifierValue(card, 'rock-attack');
   const damage = cardDamage(card, false);
   const allEnemyDamage = modifierValue(card, 'rock-all');
@@ -1171,8 +1391,7 @@ function playCard(card, target) {
   state.playerShield += shieldGain;
   const enemies = card.targetsAll || allEnemyDamage > 0 ? livingEnemies() : [target];
   const results = [`Played ${card.name}.`];
-  const restoredHealth = Math.min(maxHealth - state.playerHealth, modifierValue(card, 'paper-heal'));
-  state.playerHealth += restoredHealth;
+  const restoredHealth = healPlayer(modifierValue(card, 'paper-heal'));
   if (restoredHealth > 0) results.push(`You healed ${restoredHealth} HP.`);
   for (const modifier of card.modifiers) {
     if (modifier.id === 'paper-shield-over-time') {
@@ -1185,9 +1404,10 @@ function playCard(card, target) {
     const bonus = primary && enemy.shield === 0 ? unshieldedDamage : 0;
     const attack = allEnemyDamage + (primary ? damage + bonus : 0);
     const total = attack + (attack > 0 || (primary && pierce > 0) ? armoryBonus('fist') : 0);
-    const shieldDamage = primary ? card.shieldDamage : 0;
+    const shieldDamage = primary ? cardShieldDamage(card) : 0;
+    const shieldMultiplier = card.superBoost && card.type === 'scissors' ? 2 : 1;
     if (total > 0 || shieldDamage > 0 || (primary && pierce > 0)) {
-      results.push(damageEnemy(enemy, total, shieldDamage, primary ? pierce : 0, primary ? shieldBreak : 0));
+      results.push(damageEnemy(enemy, total, shieldDamage, primary ? pierce : 0, primary ? shieldBreak : 0, shieldMultiplier));
     }
     if (primary && enemy.health > 0) {
       if (enemy.shield > 0) enemy.shieldDecay += shieldDecay;
@@ -1224,12 +1444,13 @@ function grantScheduledShield() {
   state.scheduledShield = state.scheduledShield.filter(effect => effect.turnsRemaining > 0);
 }
 
-function damageEnemy(enemy, damage, shieldDamage, piercingDamage = 0, shieldBreakDamage = 0) {
+function damageEnemy(enemy, damage, shieldDamage, piercingDamage = 0, shieldBreakDamage = 0, shieldMultiplier = 1) {
   const previousShield = enemy.shield;
-  const bonusShieldDamage = Math.min(enemy.shield, shieldDamage);
+  const bonusShieldDamage = Math.min(enemy.shield, shieldDamage * shieldMultiplier);
   enemy.shield -= bonusShieldDamage;
-  const blocked = Math.min(enemy.shield, damage);
-  enemy.shield -= blocked;
+  const shieldLost = Math.min(enemy.shield, damage * shieldMultiplier);
+  const blocked = Math.ceil(shieldLost / shieldMultiplier);
+  enemy.shield -= shieldLost;
   const shieldBroken = previousShield > 0 && enemy.shield === 0;
   if (shieldBroken) enemy.shieldDecay = 0;
   const previousHealth = enemy.health;
@@ -1240,11 +1461,13 @@ function damageEnemy(enemy, damage, shieldDamage, piercingDamage = 0, shieldBrea
     enemy.health = enemy.healThreshold;
     enemy.healPending = true;
     enemy.action = 'heal';
+    if (state.healOnDamage) healPlayer(healthDamage);
     return `Boss took ${healthDamage} HP damage and is preparing to heal.`;
   }
   const healthDamage = previousHealth - enemy.health;
-
-  return `${enemy.name} took ${healthDamage} HP damage and lost ${blocked + bonusShieldDamage} shield.`;
+  if (state.healOnDamage) healPlayer(healthDamage);
+  if (enemy.health === 0) awardDefeat(enemy);
+  return `${enemy.name} took ${healthDamage} HP damage and lost ${shieldLost + bonusShieldDamage} shield.`;
 }
 
 function grantEnemyShield(target, amount) {
@@ -1313,13 +1536,15 @@ function takeEnemyAction(enemy) {
   const index = Math.floor(Math.random() * state.hand.length);
   const [card] = state.hand.splice(index, 1);
   state.discard.push(card);
-  return `${enemy.name} discarded your ${card.name}.`;
+  const followUp = Math.floor(Math.random() * enemyFollowUpActions.length);
+  enemy.action = enemyFollowUpActions[followUp];
+  return `${enemy.name} discarded your ${card.name}. ${takeEnemyAction(enemy)}`;
 }
 
 function focusHandOrEndTurn(index, restoreFocus) {
   if (!restoreFocus) return;
   const next = hand.children[Math.min(index, hand.children.length - 1)]?.firstElementChild;
-  const fallback = endTurnButton.disabled ? towerMapButton : endTurnButton;
+  const fallback = endTurnButton.disabled ? pauseButton : endTurnButton;
   (next && !next.disabled ? next : fallback).focus({ preventScroll: true });
 }
 
@@ -1335,11 +1560,16 @@ function cancelTargeting() {
   }
 }
 
+function isBoulderTarget(enemy) {
+  return enemy.kind !== 'boss' && enemy.health > 0;
+}
+
 function useBoulder(target) {
-  if (run.inventory.boulder <= 0 || target.health === 0) return;
+  if (run.inventory.boulder <= 0 || !isBoulderTarget(target)) return;
   state.pendingCard = null;
   run.inventory.boulder--;
   target.health = 0;
+  awardDefeat(target);
   const result = `The Boulder defeated ${target.name}.`;
   if (!settleVictory(result)) renderEncounter(result);
 }
@@ -1352,7 +1582,7 @@ function settleVictory(result) {
     state.playerShield = 0;
     state.rockDamageBonus = 0;
     run.buffTurns = Math.max(0, run.buffTurns - 1);
-    renderEncounter(`${result} Encounter cleared.`);
+    renderEncounter(result);
     completeFloor();
     return true;
   }
@@ -1363,6 +1593,7 @@ function playTurn(index, restoreFocus, target) {
   state.pendingCard = null;
   const [card] = state.hand.splice(index, 1);
   state.discard.push(card);
+  state.usedCards.push(card);
   const result = playCard(card, target);
   const healingBoss = state.enemies.find(enemy => enemy.healPending);
   if (healingBoss) {
@@ -1373,8 +1604,7 @@ function playTurn(index, restoreFocus, target) {
   const waiting = livingEnemies().filter(enemy => !enemy.acted);
   waiting.forEach(enemy => { enemy.cardsUntilAction--; });
   const enemyResults = resolveEnemyActions(waiting.filter(enemy => enemy.cardsUntilAction === 0));
-  const outcome = state.playerHealth === 0 ? ' You were defeated.' : '';
-  renderEncounter(`${result} ${enemyResults.join(' ')}${outcome}`);
+  renderEncounter(`${result} ${enemyResults.join(' ')}`);
   focusHandOrEndTurn(index, restoreFocus);
 }
 
@@ -1432,9 +1662,11 @@ function queueEnemyTurn(restoreFocus, forcedBoss) {
     if (!state.shieldPersists) state.playerShield = 0;
     state.enemyShieldPenalty = 0;
     state.rockDamageBonus = 0;
+    state.healOnDamage = false;
     run.buffTurns = Math.max(0, run.buffTurns - 1);
     if (state.playerHealth > 0) {
       state.turn++;
+      state.usedCards = [];
       healFromCane();
       grantScheduledShield();
       refillHand();
@@ -1444,8 +1676,7 @@ function queueEnemyTurn(restoreFocus, forcedBoss) {
       }
       survivors.forEach(prepareEnemyTurn);
     }
-    const outcome = state.playerHealth === 0 ? ' You were defeated.' : '';
-    renderEncounter(`${enemyResults.join(' ')}${outcome}`);
+    renderEncounter(enemyResults.join(' '));
     focusHandOrEndTurn(0, restoreFocus);
   }, enemyResponseDelay);
   renderEncounter(forcedBoss ? 'Boss healed. Enemy turn.' : 'Enemy turn.');
@@ -1469,11 +1700,23 @@ document.addEventListener('click', event => {
   event.stopPropagation();
 }, true);
 document.addEventListener('pointermove', updateHandPan);
+hand.addEventListener('pointerover', updateMouseCardPreview);
+hand.addEventListener('pointerout', updateMouseCardPreview);
 window.addEventListener('blur', () => { handPanDirection = 0; });
 document.addEventListener('pointerout', event => {
   if (!event.relatedTarget) handPanDirection = 0;
 });
 endTurnButton.addEventListener('click', endPlayerTurn);
+viewDeckButton.addEventListener('click', () => {
+  handPanDirection = 0;
+  renderDeckViewer(false);
+  deckViewer.showModal();
+});
+showDrawPileButton.addEventListener('click', () => renderDeckViewer(false));
+showUsedCardsButton.addEventListener('click', () => renderDeckViewer(true));
+document.querySelector('#accept-card-reward').addEventListener('click', () => chooseCardReward(true));
+document.querySelector('#decline-card-reward').addEventListener('click', () => chooseCardReward(false));
+treasureChest.addEventListener('click', openTreasureChest);
 cancelTargetingButton.addEventListener('click', cancelTargeting);
 nextFloorButton.addEventListener('click', moveToNextFloor);
 restButton.addEventListener('click', () => restPlayer());
