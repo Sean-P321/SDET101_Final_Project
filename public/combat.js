@@ -182,7 +182,6 @@ let dismissingCardPreview = false;
 let handPanFrame;
 let handPanDirection = 0;
 let previousHandPanTime;
-const skipFloorButton = document.querySelector('#skip-floor');
 const pauseButton = document.querySelector('#pause-game');
 const pauseMenu = document.querySelector('#pause-menu');
 const saveStatus = document.querySelector('#save-status');
@@ -765,7 +764,6 @@ function useItem(id) {
   if (id === 'smoke') {
     battlefield.hidden = true;
     hand.hidden = true;
-    skipFloorButton.disabled = true;
     endTurnButton.hidden = true;
     viewDeckButton.hidden = true;
     renderInventory();
@@ -824,7 +822,7 @@ function saveAndLeave() {
     },
     room: {
       battlefieldHidden: battlefield.hidden, handHidden: hand.hidden, endTurnHidden: endTurnButton.hidden,
-      nextFloorVisible: !nextFloorButton.hidden, shopOpen: !shop.hidden, skipDisabled: skipFloorButton.disabled,
+      nextFloorVisible: !nextFloorButton.hidden, shopOpen: !shop.hidden,
       message: combatStatus.textContent, shopMessage: shopStatus.textContent
     }
   };
@@ -887,8 +885,6 @@ function startEncounter(saved) {
   clearTimeout(enemyResponseTimer);
   enemyResponseTimer = undefined;
   pauseButton.disabled = false;
-  skipFloorButton.hidden = run.floor === bossFloor;
-  skipFloorButton.disabled = false;
   floorNumber.textContent = `Floor ${run.floor}`;
   updatePlayerProgress();
   rewardPanel.hidden = true;
@@ -945,7 +941,6 @@ function startEncounter(saved) {
     endTurnButton.hidden = saved.room.endTurnHidden;
     viewDeckButton.hidden = hand.hidden;
     renderEncounter(saved.room.message);
-    skipFloorButton.disabled = saved.room.skipDisabled;
     if (saved.room.nextFloorVisible) showFloorExit(saved.room.message);
     if (state.treasure) renderTreasureChest();
     if (state.rewardCard) showCardReward();
@@ -992,7 +987,6 @@ function completeFloor() {
   pauseButton.disabled = true;
   hand.hidden = true;
   renderInventory();
-  skipFloorButton.disabled = true;
   endTurnButton.hidden = true;
   viewDeckButton.hidden = true;
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1097,7 +1091,6 @@ async function moveToNextFloor() {
   floorChanging = true;
   treasureArea.hidden = true;
   pauseButton.disabled = true;
-  skipFloorButton.disabled = true;
   nextFloorButton.hidden = true;
   endTurnButton.hidden = true;
   viewDeckButton.hidden = true;
@@ -1189,8 +1182,6 @@ function renderEncounter(message) {
   endTurnButton.disabled = enemyResponseTimer !== undefined || showStatus || defeated || victory;
   viewDeckButton.disabled = enemyResponseTimer !== undefined || state.playerHealth === 0;
   pauseButton.disabled = floorChanging || enemyResponseTimer !== undefined;
-  skipFloorButton.disabled = defeated || floorChanging || enemyResponseTimer !== undefined || state.pendingCard !== null ||
-    Boolean(state.rewardCard) || (state.treasure && !state.treasure.opened);
   cancelTargetingButton.hidden = state.pendingCard === null;
   combatStatus.textContent = message;
   combatStatus.classList.toggle('visually-hidden', !showStatus);
@@ -1691,9 +1682,6 @@ function queueEnemyTurn(restoreFocus, forcedBoss) {
   renderEncounter(forcedBoss ? 'Boss healed. Enemy turn.' : 'Enemy turn.');
 }
 
-skipFloorButton.addEventListener('click', () => {
-  if (!skipFloorButton.disabled && !skipFloorButton.hidden) moveToNextFloor();
-});
 towerMapButton.addEventListener('click', openTowerMap);
 pauseButton.addEventListener('click', () => {
   handPanDirection = 0;
