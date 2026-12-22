@@ -1437,6 +1437,34 @@
         text-align: center;
       }
 
+      main::before {
+        content: "";
+        position: fixed;
+        inset: -2rem -15vw;
+        z-index: -1;
+        pointer-events: none;
+        background-image:
+          radial-gradient(ellipse 1px 10px at 22px 24px, #b6d7ef88, transparent),
+          radial-gradient(ellipse 1px 8px at 45px 48px, #96bed366, transparent),
+          radial-gradient(ellipse 1px 13px at 15px 73px, #c4e4fa77, transparent),
+          radial-gradient(ellipse 1px 6px at 33px 16px, #96bed355, transparent);
+        background-size: 79px 230px, 113px 190px, 127px 310px, 61px 155px;
+        transform: skewX(-12deg);
+        animation: menu-rain 700ms linear infinite;
+      }
+
+      @keyframes menu-rain {
+        to {
+          background-position: 0 230px, 0 190px, 0 310px, 0 155px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        main::before {
+          animation: none;
+        }
+      }
+
       h1 {
         margin: 0;
         font-family: Georgia, serif;
