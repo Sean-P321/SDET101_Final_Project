@@ -442,9 +442,9 @@ function prepareShopStock() {
   });
   quillUsesOnFloor = 0;
   soldItems.clear();
-  const alternatives = armoryUpgrades.filter(item => item !== armoryOffer);
-  const unowned = alternatives.filter(item => !run.armoryItems.includes(item));
-  const eligible = unowned.length > 0 ? unowned : alternatives;
+  const unowned = armoryUpgrades.filter(item => !run.armoryItems.includes(item));
+  const alternatives = unowned.filter(item => item !== armoryOffer);
+  const eligible = alternatives.length > 0 ? alternatives : unowned;
   armoryOffer = eligible[Math.floor(Math.random() * eligible.length)];
 }
 
@@ -588,15 +588,17 @@ function applyModifier(deckIndex, modifier) {
 
 function renderShop() {
   const isArmory = activeVendor === 'armory';
-  const stock = isArmory ? [armoryOffer] : shopStock;
+  const stock = isArmory ? [armoryOffer].filter(item => item && !run.armoryItems.includes(item)) : shopStock;
   const buttons = stock.map(item => {
-    const owned = isArmory && run.armoryItems.includes(item);
-    const sold = owned || soldItems.has(item.id);
+    const sold = soldItems.has(item.id);
     const cost = isArmory ? armoryPrices[run.armoryItems.length] : item.cost;
-    const status = owned ? 'Owned' : (sold ? 'Sold' : '');
+    const status = sold ? 'Sold' : '';
     return createShopTile(item, cost, sold || run.gold < cost, () => buyItem(item), status);
   });
   shopItemList.replaceChildren(...buttons);
+  if (isArmory && !stock.length && run.armoryItems.length === armoryUpgrades.length) {
+    shopStatus.textContent = 'All Armory upgrades purchased.';
+  }
   quillService.hidden = isArmory;
   if (!isArmory) {
     quillService.replaceChildren(createShopTile(quillAndInk, quillPrice(), !canUseQuill(), () => openDeckPicker('quill')));
@@ -1542,7 +1544,9 @@ function takeEnemyAction(enemy) {
   state.discard.push(card);
   const followUp = Math.floor(Math.random() * enemyFollowUpActions.length);
   enemy.action = enemyFollowUpActions[followUp];
-  return `${enemy.name} discarded your ${card.name}. ${takeEnemyAction(enemy)}`;
+  enemy.cardsUntilAction++;
+  enemy.acted = false;
+  return `${enemy.name} discarded your ${card.name} and prepared another action.`;
 }
 
 function focusHandOrEndTurn(index, restoreFocus) {
@@ -1663,6 +1667,7 @@ function queueEnemyTurn(restoreFocus, forcedBoss) {
     enemyResponseTimer = undefined;
     if (forcedBoss) forcedBoss.healPending = false;
     const enemyResults = resolveEnemyActions(survivors.filter(enemy => !enemy.acted || enemy === forcedBoss));
+    enemyResults.push(...resolveEnemyActions(survivors.filter(enemy => !enemy.acted)));
     if (!state.shieldPersists) state.playerShield = 0;
     state.enemyShieldPenalty = 0;
     state.rockDamageBonus = 0;
